@@ -714,29 +714,41 @@ export function useMatrixAggregation({
       });
 
       let rawOverallTotalScaled = 0;
+      let rawOverallNetScaled = 0;
+      let rawOverallVatScaled = 0;
       let rawOverallCashScaled = 0;
       let rawOverallVisaScaled = 0;
       let rawOverallCouponsScaled = 0;
 
       sortedRows.forEach((r) => {
         rawOverallTotalScaled += Math.round((Number(r.totalTicketRev) || 0) * 10000);
+        rawOverallNetScaled += Math.round((Number(r.netRevenue) || 0) * 10000);
+        rawOverallVatScaled += Math.round((Number(r.totalVat) || 0) * 10000);
         rawOverallCashScaled += Math.round((Number(r.cash) || 0) * 10000);
         rawOverallVisaScaled += Math.round((Number(r.visa) || 0) * 10000);
         rawOverallCouponsScaled += Math.round((Number(r.cl) || 0) * 10000);
       });
 
       const rawOverallTotal = rawOverallTotalScaled / 10000;
+      const rawOverallNet = rawOverallNetScaled / 10000;
+      const rawOverallVat = rawOverallVatScaled / 10000;
       const rawOverallCash = rawOverallCashScaled / 10000;
       const rawOverallVisa = rawOverallVisaScaled / 10000;
       const rawOverallCoupons = rawOverallCouponsScaled / 10000;
 
       const r2 = (val: number) => Math.round((val + Number.EPSILON) * 100) / 100;
+      const selectedGrandTotal =
+        calcMode === 'net'
+          ? rawOverallNet
+          : calcMode === 'vat'
+            ? rawOverallVat
+            : rawOverallTotal;
 
       return {
         columns: [] as MatrixColumn[],
         matrixRows: sortedRows,
         columnTotals: {} as Record<string, number>,
-        grandTotal: r2(rawOverallTotal),
+        grandTotal: r2(selectedGrandTotal),
         grandCash: r2(rawOverallCash),
         grandVisa: r2(rawOverallVisa),
         grandCoupons: r2(rawOverallCoupons),

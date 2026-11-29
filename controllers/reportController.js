@@ -9,6 +9,7 @@ import { getTodayDateString, getYesterdayDateString } from "../utils/dateUtils.j
 import { CaravanReportService } from "../services/caravanReportService.js";
 import { CaravanItemService } from "../services/caravanItemService.js";
 import { GateAdjustmentsService } from "../services/gateAdjustmentsService.js";
+import { clearReportCache } from "../utils/cache.js";
 
 function parseBranchesList(raw) {
   if (!raw) return [];
@@ -112,12 +113,14 @@ export function handleSaveGateAdjustments(req, res, next) {
       for (const [d, val] of Object.entries(adjustments)) {
         GateAdjustmentsService.saveAdjustment(d, val);
       }
+      clearReportCache();
       return res.json({ status: "success", message: "Adjustments saved successfully" });
     }
     if (!date) {
       return res.status(400).json({ status: "error", message: "Date is required" });
     }
     GateAdjustmentsService.saveAdjustment(date, req.body);
+    clearReportCache();
     res.json({ status: "success", message: `Adjustment for ${date} saved successfully` });
   } catch (err) {
     next(err);
@@ -128,6 +131,7 @@ export function handleDeleteGateAdjustments(req, res, next) {
   try {
     const { date } = req.params;
     GateAdjustmentsService.deleteAdjustment(date);
+    clearReportCache();
     res.json({ status: "success", message: `Adjustment for ${date} deleted successfully` });
   } catch (err) {
     next(err);
