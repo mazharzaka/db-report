@@ -13,8 +13,23 @@ import { ThemeProvider } from '@/components/ThemeProvider';
 import { AppShell } from '@/components/layout/AppShell';
 
 export const metadata: Metadata = {
-  title: 'منظومة دريم بارك المركزية للعمليات والتحليلات — Dream Park & Zoo',
-  description: 'Enterprise Operations & Financial Analytics Platform for Dream Park Theme Park',
+  title: {
+    default: 'تقارير دريم بارك',
+    template: '%s | تقارير دريم بارك',
+  },
+  description: 'منظومة التقارير المالية والتشغيلية الموحدة — دريم بارك',
+  applicationName: 'تقارير دريم بارك',
+  icons: {
+    icon: [
+      { url: '/favicon.ico', sizes: 'any' },
+      { url: '/icons/icon-192.png', type: 'image/png', sizes: '192x192' },
+      { url: '/icons/icon-512.png', type: 'image/png', sizes: '512x512' },
+    ],
+    apple: [
+      { url: '/icons/apple-touch-icon.png', sizes: '180x180', type: 'image/png' },
+    ],
+  },
+  manifest: '/manifest.webmanifest',
 };
 
 export default function RootLayout({

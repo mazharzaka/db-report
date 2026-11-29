@@ -8,11 +8,11 @@ interface RestaurantMatrixRowsProps {
   effectiveGranularity: 'summary' | 'month' | 'day';
   restaurantData: {
     summaryBranches: RestaurantBranchRow[];
-    monthGroups: { monthKey: string; monthLabel: string; food: number; beverage: number; other: number; total: number; cash: number; visa: number; cl: number; branches: RestaurantBranchRow[] }[];
-    dayGroups: { date: string; food: number; beverage: number; other: number; total: number; cash: number; visa: number; cl: number; branches: RestaurantBranchRow[] }[];
+    monthGroups: { monthKey: string; monthLabel: string; food: number; beverage: number; other: number; total: number; cash: number; visa: number; cobone: number; cl: number; branches: RestaurantBranchRow[] }[];
+    dayGroups: { date: string; food: number; beverage: number; other: number; total: number; cash: number; visa: number; cobone: number; cl: number; branches: RestaurantBranchRow[] }[];
   } | null;
   restaurantColumns?: RestaurantBranchRow[];
-  paginatedDayGroups: { date: string; food: number; beverage: number; other: number; total: number; cash: number; visa: number; cl: number; branches: RestaurantBranchRow[] }[];
+  paginatedDayGroups: { date: string; food: number; beverage: number; other: number; total: number; cash: number; visa: number; cobone: number; cl: number; branches: RestaurantBranchRow[] }[];
   totalTableCols: number;
   calcMode: CalcMode;
   // Backward compatibility optional props
@@ -50,6 +50,7 @@ export const RestaurantMatrixRows = React.memo(function RestaurantMatrixRows({
     rowTotal: number,
     rowCash: number,
     rowVisa: number,
+    rowCobone: number,
     rowCL: number,
     isEvenRow: boolean
   ) => {
@@ -116,6 +117,9 @@ export const RestaurantMatrixRows = React.memo(function RestaurantMatrixRows({
             <td className="px-4 py-3.5 text-left font-mono text-base font-bold tabular-nums whitespace-nowrap min-w-[125px] bg-blue-50/80 text-blue-900 dark:bg-blue-500/15 dark:text-blue-300 border-e border-slate-200 dark:border-zinc-800">
               {fmt(rowVisa)}
             </td>
+            <td className="px-4 py-3.5 text-left font-mono text-base font-bold tabular-nums whitespace-nowrap min-w-[125px] bg-purple-50/80 text-purple-900 dark:bg-purple-500/15 dark:text-purple-300 border-e border-slate-200 dark:border-zinc-800">
+              {fmt(rowCobone)}
+            </td>
             <td className="px-4 py-3.5 text-left font-mono text-base font-bold tabular-nums whitespace-nowrap min-w-[125px] bg-amber-50/80 text-amber-900 dark:bg-amber-500/15 dark:text-amber-300">
               {fmt(rowCL)}
             </td>
@@ -130,6 +134,7 @@ export const RestaurantMatrixRows = React.memo(function RestaurantMatrixRows({
     const sumTot = sumBranches.reduce((s, b) => s + b.total, 0);
     const sumCash = sumBranches.reduce((s, b) => s + b.cash, 0);
     const sumVisa = sumBranches.reduce((s, b) => s + b.visa, 0);
+    const sumCobone = sumBranches.reduce((s, b) => s + b.cobone, 0);
     const sumCL = sumBranches.reduce((s, b) => s + b.cl, 0);
 
     return (
@@ -141,6 +146,7 @@ export const RestaurantMatrixRows = React.memo(function RestaurantMatrixRows({
           sumTot,
           sumCash,
           sumVisa,
+          sumCobone,
           sumCL,
           true
         )}
@@ -169,6 +175,7 @@ export const RestaurantMatrixRows = React.memo(function RestaurantMatrixRows({
             m.total,
             m.cash,
             m.visa,
+            m.cobone,
             m.cl,
             idx % 2 === 0
           )
@@ -198,6 +205,7 @@ export const RestaurantMatrixRows = React.memo(function RestaurantMatrixRows({
           d.total,
           d.cash,
           d.visa,
+          d.cobone,
           d.cl,
           idx % 2 === 0
         )

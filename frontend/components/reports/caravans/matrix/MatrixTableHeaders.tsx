@@ -80,7 +80,7 @@ export const MatrixTableHeaders = React.memo(function MatrixTableHeaders({
 
           {calcMode !== 'vat' && (
             <th
-              colSpan={3}
+              colSpan={4}
               className="px-4 py-3.5 text-center font-bold text-base tracking-wide bg-[#70102e] text-white whitespace-nowrap border-e border-[#580c24]"
             >
               Payment Methods
@@ -100,17 +100,33 @@ export const MatrixTableHeaders = React.memo(function MatrixTableHeaders({
 
             return (
               <React.Fragment key={`sub_${rCol.branchCode}`}>
-                <th className={`px-3.5 py-3 text-center min-w-[115px] border-e border-slate-200/60 dark:border-zinc-800 ${subBg}`}>
-                  Food
+                <th
+                  title={calcMode === 'erp' ? 'صافي المبيعات بدون ضريبة أو خدمة' : undefined}
+                  className={`px-3.5 py-3 text-center min-w-[115px] border-e border-slate-200/60 dark:border-zinc-800 ${subBg}`}
+                >
+                  <span>Food</span>
+                  {calcMode === 'erp' && <span className="block text-[10px] font-normal opacity-75">صافي</span>}
                 </th>
-                <th className={`px-3.5 py-3 text-center min-w-[115px] border-e border-slate-200/60 dark:border-zinc-800 ${subBg}`}>
-                  Bev
+                <th
+                  title={calcMode === 'erp' ? 'صافي المبيعات بدون ضريبة أو خدمة' : undefined}
+                  className={`px-3.5 py-3 text-center min-w-[115px] border-e border-slate-200/60 dark:border-zinc-800 ${subBg}`}
+                >
+                  <span>Bev</span>
+                  {calcMode === 'erp' && <span className="block text-[10px] font-normal opacity-75">صافي</span>}
                 </th>
-                <th className={`px-3.5 py-3 text-center min-w-[115px] border-e border-slate-200/60 dark:border-zinc-800 ${subBg}`}>
-                  Other
+                <th
+                  title={calcMode === 'erp' ? 'صافي المبيعات بدون ضريبة أو خدمة' : undefined}
+                  className={`px-3.5 py-3 text-center min-w-[115px] border-e border-slate-200/60 dark:border-zinc-800 ${subBg}`}
+                >
+                  <span>Other</span>
+                  {calcMode === 'erp' && <span className="block text-[10px] font-normal opacity-75">صافي</span>}
                 </th>
-                <th className={`px-3.5 py-3 text-center min-w-[130px] border-e-2 border-rose-300 dark:border-rose-700 font-extrabold ${totBg}`}>
-                  Total
+                <th
+                  title={calcMode === 'erp' ? 'إجمالي شامل الضريبة والخدمة' : undefined}
+                  className={`px-3.5 py-3 text-center min-w-[130px] border-e-2 border-rose-300 dark:border-rose-700 font-extrabold ${totBg}`}
+                >
+                  <span>Total</span>
+                  {calcMode === 'erp' && <span className="block text-[10px] font-normal opacity-80">شامل</span>}
                 </th>
               </React.Fragment>
             );
@@ -123,6 +139,9 @@ export const MatrixTableHeaders = React.memo(function MatrixTableHeaders({
               </th>
               <th className="px-3.5 py-3 text-center min-w-[125px] text-blue-900 dark:text-blue-300 bg-blue-50/90 dark:bg-blue-950/50 border-e border-slate-200 dark:border-zinc-800">
                 Visa
+              </th>
+              <th className="px-3.5 py-3 text-center min-w-[125px] text-purple-900 dark:text-purple-300 bg-purple-50/90 dark:bg-purple-950/50 border-e border-slate-200 dark:border-zinc-800">
+                Cobone
               </th>
               <th className="px-3.5 py-3 text-center min-w-[125px] text-amber-900 dark:text-amber-300 bg-amber-50/90 dark:bg-amber-950/50">
                 C.L

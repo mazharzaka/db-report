@@ -29,6 +29,7 @@ export interface ExportMatrixToExcelParams {
   columnTotals: Record<string, number>;
   grandCash: number;
   grandVisa: number;
+  grandCobone?: number;
   grandCoupons: number;
   grandTotal: number;
   grandFood?: number;
@@ -86,6 +87,7 @@ export async function exportMatrixToExcel({
   columnTotals,
   grandCash,
   grandVisa,
+  grandCobone = 0,
   grandCoupons,
   grandTotal,
   grandFood = 0,
@@ -166,7 +168,10 @@ export async function exportMatrixToExcel({
   // Build CalcMode Arabic Label
   let calcModeLabel = '';
   let modeWord = '';
-  if (calcMode === 'net') {
+  if (calcMode === 'erp') {
+    calcModeLabel = 'تقرير المبيعات القياسي (الأصناف صافي - الإجمالي شامل)';
+    modeWord = 'القياسي';
+  } else if (calcMode === 'net') {
     calcModeLabel = 'صافي المبيعات (قبل الضريبة)';
     modeWord = 'صافي';
   } else if (calcMode === 'vat') {
@@ -316,6 +321,7 @@ export async function exportMatrixToExcel({
     if (!isVat) {
       restCols.push({ key: 'cash', width: 16 });
       restCols.push({ key: 'visa', width: 16 });
+      restCols.push({ key: 'cobone', width: 16 });
       restCols.push({ key: 'cl', width: 16 });
     }
 
@@ -383,7 +389,7 @@ export async function exportMatrixToExcel({
       });
 
       // Row 4 Sub-headers
-      const subs = ['Food', 'Bev', 'Other', 'Total'];
+      const subs = calcMode === 'erp' ? ['Food (Net)', 'Bev (Net)', 'Other (Net)', 'Total (Gross)'] : ['Food', 'Bev', 'Other', 'Total'];
       const subBgColor = rIdx % 2 === 0 ? 'FFFFF1F2' : 'FFFFE4E6';
       subs.forEach((sub, sIdx) => {
         const cIdx = startCol + sIdx;
@@ -424,9 +430,9 @@ export async function exportMatrixToExcel({
     // Payment Methods
     if (!isVat) {
       const payCol = gtCol + 1;
-      worksheet.mergeCells(3, payCol, 3, payCol + 2);
+      worksheet.mergeCells(3, payCol, 3, payCol + 3);
       worksheet.getCell(3, payCol).value = 'Payment Methods';
-      styleRange(worksheet, 3, payCol, 3, payCol + 2, {
+      styleRange(worksheet, 3, payCol, 3, payCol + 3, {
         font: { name: 'Times New Roman', size: 12, bold: true, color: { argb: 'FFFFFFFF' } },
         fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF70102E' } },
         alignment: centerMiddleAlign,
@@ -436,6 +442,7 @@ export async function exportMatrixToExcel({
       const paySubs = [
         { label: 'Cash', color: 'FFD1FAE5', fontColor: 'FF065F46' },
         { label: 'Visa', color: 'FFDBEAFE', fontColor: 'FF1E40AF' },
+        { label: 'Cobone', color: 'FFF3E8FF', fontColor: 'FF6B21A8' },
         { label: 'C.L', color: 'FFFEF3C7', fontColor: 'FF92400E' },
       ];
       paySubs.forEach((ps, sIdx) => {
@@ -457,6 +464,7 @@ export async function exportMatrixToExcel({
       total: number;
       cash: number;
       visa: number;
+      cobone: number;
       cl: number;
     };
     let dataGroups: RestGroupItem[] = [];
@@ -469,6 +477,7 @@ export async function exportMatrixToExcel({
           total: grandTotal,
           cash: grandCash,
           visa: grandVisa,
+          cobone: grandCobone,
           cl: grandCoupons,
         },
       ];
@@ -479,6 +488,7 @@ export async function exportMatrixToExcel({
         total: m.total ?? m.branches.reduce((s, b) => s + b.total, 0),
         cash: m.cash ?? m.branches.reduce((s, b) => s + b.cash, 0),
         visa: m.visa ?? m.branches.reduce((s, b) => s + b.visa, 0),
+        cobone: (m as any).cobone ?? m.branches.reduce((s, b) => s + (b.cobone || 0), 0),
         cl: m.cl ?? m.branches.reduce((s, b) => s + b.cl, 0),
       }));
     } else {
@@ -488,6 +498,7 @@ export async function exportMatrixToExcel({
         total: d.total ?? d.branches.reduce((s, b) => s + b.total, 0),
         cash: d.cash ?? d.branches.reduce((s, b) => s + b.cash, 0),
         visa: d.visa ?? d.branches.reduce((s, b) => s + b.visa, 0),
+        cobone: (d as any).cobone ?? d.branches.reduce((s, b) => s + (b.cobone || 0), 0),
         cl: d.cl ?? d.branches.reduce((s, b) => s + b.cl, 0),
       }));
     }
@@ -513,10 +524,15 @@ export async function exportMatrixToExcel({
         totColLetters.push(totLetter + curRow);
 
         rowVals.push(food, bev, oth);
-        rowVals.push({
-          formula: `SUM(${foodLetter}${curRow}:${othLetter}${curRow})`,
-          result: b ? b.total : 0,
-        });
+        if (calcMode === 'erp') {
+          // On default 'erp' mode: exports exact Net Food / Bev / Other + exact Gross Total per restaurant (do NOT use =SUM(Food:Other) for per-restaurant Total in 'erp' mode)
+          rowVals.push(b ? b.total : 0);
+        } else {
+          rowVals.push({
+            formula: `SUM(${foodLetter}${curRow}:${othLetter}${curRow})`,
+            result: b ? b.total : 0,
+          });
+        }
       });
 
       // Grand Total formula summing each restaurant's Total column
@@ -524,7 +540,7 @@ export async function exportMatrixToExcel({
       rowVals.push({ formula: gtFormula, result: item.total });
 
       if (!isVat) {
-        rowVals.push(item.cash, item.visa, item.cl);
+        rowVals.push(item.cash, item.visa, item.cobone, item.cl);
       }
 
       const row = worksheet.addRow(rowVals);
@@ -592,7 +608,14 @@ export async function exportMatrixToExcel({
         visaCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFF6FF' } };
         visaCell.border = thinBorder;
 
-        const clCell = row.getCell(payCol + 2);
+        const coboneCell = row.getCell(payCol + 2);
+        coboneCell.numFmt = '#,##0.00';
+        coboneCell.alignment = { vertical: 'middle', horizontal: 'right' };
+        coboneCell.font = { name: 'Times New Roman', size: 11, bold: true, color: { argb: 'FF6B21A8' } };
+        coboneCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF3E8FF' } };
+        coboneCell.border = thinBorder;
+
+        const clCell = row.getCell(payCol + 3);
         clCell.numFmt = '#,##0.00';
         clCell.alignment = { vertical: 'middle', horizontal: 'right' };
         clCell.font = { name: 'Times New Roman', size: 11, bold: true, color: { argb: 'FF92400E' } };

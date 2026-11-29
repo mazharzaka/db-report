@@ -110,9 +110,9 @@ export async function fetchItemLevelReportData({
         Branch_Code: acc.Branch_Code,
         Name: acc.Name,
         Cover: acc.Cover,
-        Total: secType === 6 ? Math.round(acc.Total * 100) / 100 : rounded4,
-        NetAmount: Math.round(acc.NetAmount * 100) / 100,
-        TaxAmount: Math.round(acc.TaxAmount * 100) / 100,
+        Total: rounded4,
+        NetAmount: Math.round(acc.NetAmount * 10000) / 10000,
+        TaxAmount: Math.round(acc.TaxAmount * 10000) / 10000,
         CL: Math.round(acc.CL * 10000) / 10000,
       });
     }
@@ -137,22 +137,24 @@ export async function fetchItemLevelReportData({
       let sumCash = 0, sumVisa = 0, sumCL = 0, sumNet = 0, sumTax = 0;
       for (const pr of pRes?.recordset || []) {
         const key = String(pr.Period || "all");
-        const pCash = Math.round((Number(pr.Cash) || 0) * 100) / 100;
-        const pVisa = Math.round((Number(pr.Visa) || 0) * 100) / 100;
-        const pCl = Math.round((Number(pr.CL) || 0) * 100) / 100;
-        const pTot = Math.round((pCash + pVisa + pCl) * 100) / 100;
+        const pCash = Math.round((Number(pr.Cash) || 0) * 10000) / 10000;
+        const pVisa = Math.round((Number(pr.Visa) || 0) * 10000) / 10000;
+        const pCl = Math.round((Number(pr.CL) || 0) * 10000) / 10000;
+        const pTot = Math.round((pCash + pVisa + pCl) * 10000) / 10000;
         type6PostMap.set(key, { cash: pCash, visa: pVisa, cl: pCl, total: pTot });
-        sumCash += pCash; sumVisa += pVisa; sumCL += pCl;
+        sumCash += Number(pr.Cash) || 0;
+        sumVisa += Number(pr.Visa) || 0;
+        sumCL += Number(pr.CL) || 0;
         sumNet += Number(pr.TotalInv) || 0;
         sumTax += Number(pr.SalesTax) || 0;
       }
       if ((pRes?.recordset || []).length > 0) {
         type6PostSummary = {
-          cash: Math.round(sumCash * 100) / 100,
-          visa: Math.round(sumVisa * 100) / 100,
-          cl: Math.round(sumCL * 100) / 100,
-          net: Math.round(sumNet * 100) / 100,
-          tax: Math.round(sumTax * 100) / 100,
+          cash: Math.round((sumCash + Number.EPSILON) * 100) / 100,
+          visa: Math.round((sumVisa + Number.EPSILON) * 100) / 100,
+          cl: Math.round((sumCL + Number.EPSILON) * 100) / 100,
+          net: Math.round((sumNet + Number.EPSILON) * 100) / 100,
+          tax: Math.round((sumTax + Number.EPSILON) * 100) / 100,
         };
       }
       const vr = (vRes?.recordset || [])[0];
@@ -165,9 +167,9 @@ export async function fetchItemLevelReportData({
 
     for (const item of rawItemRecords) {
       const periodKey = String(item.Period || "all");
-      const itemTot = secType === 6 ? Math.round((Number(item.Total) || 0) * 100) / 100 : Number(item.Total) || 0;
-      const itemCl = secType === 6 ? Math.round((Number(item.CL) || 0) * 100) / 100 : Number(item.CL) || 0;
-      const itemCash = secType === 6 ? Math.round((itemTot - itemCl) * 100) / 100 : itemTot - itemCl;
+      const itemTot = Number(item.Total) || 0;
+      const itemCl = Number(item.CL) || 0;
+      const itemCash = itemTot - itemCl;
       totalSales += itemTot;
       totalCL += itemCl;
       totalCover += Number(item.Cover) || 0;
@@ -176,27 +178,27 @@ export async function fetchItemLevelReportData({
         dailyPayMap.set(periodKey, type6PostMap.get(periodKey));
       } else {
         const existing = dailyPayMap.get(periodKey) || { cash: 0, visa: 0, cl: 0, total: 0 };
-        existing.cash = secType === 6 ? Math.round((existing.cash + itemCash) * 100) / 100 : existing.cash + itemCash;
-        existing.cl = secType === 6 ? Math.round((existing.cl + itemCl) * 100) / 100 : existing.cl + itemCl;
-        existing.total = secType === 6 ? Math.round((existing.total + itemTot) * 100) / 100 : existing.total + itemTot;
+        existing.cash += itemCash;
+        existing.cl += itemCl;
+        existing.total += itemTot;
         dailyPayMap.set(periodKey, existing);
       }
     }
 
-    totalSales = Math.round(totalSales * 100) / 100;
-    const totalCash = secType === 6 && type6PostSummary ? type6PostSummary.cash : Math.round((totalSales - totalCL) * 100) / 100;
+    totalSales = Math.round((totalSales + Number.EPSILON) * 100) / 100;
+    const totalCash = secType === 6 && type6PostSummary ? type6PostSummary.cash : Math.round(((totalSales - totalCL) + Number.EPSILON) * 100) / 100;
     const totalVisa = secType === 6 && type6PostSummary ? type6PostSummary.visa : 0;
-    totalCL = secType === 6 && type6PostSummary ? type6PostSummary.cl : Math.round(totalCL * 100) / 100;
-    const totalNetRevenue = secType === 6 && type6PostSummary ? type6PostSummary.net : Math.round((totalSales / 1.14) * 100) / 100;
-    const totalSalesTax = secType === 6 && type6PostSummary ? type6PostSummary.tax : Math.round((totalSales - totalNetRevenue) * 100) / 100;
+    totalCL = secType === 6 && type6PostSummary ? type6PostSummary.cl : Math.round((totalCL + Number.EPSILON) * 100) / 100;
+    const totalNetRevenue = secType === 6 && type6PostSummary ? type6PostSummary.net : Math.round(((totalSales / 1.14) + Number.EPSILON) * 100) / 100;
+    const totalSalesTax = secType === 6 && type6PostSummary ? type6PostSummary.tax : Math.round(((totalSales - totalNetRevenue) + Number.EPSILON) * 100) / 100;
 
     const records = rawItemRecords.map((r) => {
-      const itemTotal = secType === 6 ? Math.round((Number(r.Total) || 0) * 100) / 100 : Number(r.Total) || 0;
+      const itemTotal = Math.round((Number(r.Total) || 0) * 10000) / 10000;
       const itemCover = Number(r.Cover) || 0;
-      const itemNetRev = secType === 6 && r.NetAmount !== undefined ? Math.round((Number(r.NetAmount) || 0) * 100) / 100 : Math.round((itemTotal / 1.14) * 100) / 100;
-      const itemTax = secType === 6 && r.TaxAmount !== undefined ? Math.round((Number(r.TaxAmount) || 0) * 100) / 100 : Math.round((itemTotal - itemNetRev) * 100) / 100;
-      const itemCl = secType === 6 ? Math.round((Number(r.CL) || 0) * 100) / 100 : Number(r.CL) || 0;
-      const itemCash = secType === 6 ? Math.round((itemTotal - itemCl) * 100) / 100 : itemTotal - itemCl;
+      const itemNetRev = secType === 6 && r.NetAmount !== undefined ? Math.round((Number(r.NetAmount) || 0) * 10000) / 10000 : Math.round((itemTotal / 1.14) * 10000) / 10000;
+      const itemTax = secType === 6 && r.TaxAmount !== undefined ? Math.round((Number(r.TaxAmount) || 0) * 10000) / 10000 : Math.round((itemTotal - itemNetRev) * 10000) / 10000;
+      const itemCl = Math.round((Number(r.CL) || 0) * 10000) / 10000;
+      const itemCash = Math.round((itemTotal - itemCl) * 10000) / 10000;
       const dPay = dailyPayMap.get(String(r.Period || "all")) || { cash: itemCash, visa: 0, cl: itemCl, total: itemTotal };
 
       return {
@@ -217,10 +219,10 @@ export async function fetchItemLevelReportData({
         voidCount: 0,
         voidDetails: [],
         variance: 0,
-        dailyCash: dPay.cash,
-        dailyVisa: dPay.visa,
-        dailyCl: dPay.cl,
-        dailyTotal: dPay.total,
+        dailyCash: Math.round((Number(dPay.cash) || 0) * 10000) / 10000,
+        dailyVisa: Math.round((Number(dPay.visa) || 0) * 10000) / 10000,
+        dailyCl: Math.round((Number(dPay.cl) || 0) * 10000) / 10000,
+        dailyTotal: Math.round((Number(dPay.total) || 0) * 10000) / 10000,
         marketShare: totalSales > 0 ? Math.round((itemTotal / totalSales) * 1000) / 10 : 0,
         avgTicket: itemCover > 0 ? Math.round((itemTotal / itemCover) * 100) / 100 : 0,
       };

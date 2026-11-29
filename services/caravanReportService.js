@@ -191,62 +191,85 @@ export class CaravanReportService {
       const sqlGrandCash = Number(rawRecords[0]?.GrandTotalCash);
       const sqlGrandCL = Number(rawRecords[0]?.GrandTotalCL);
       const sqlGrandCover = Number(rawRecords[0]?.GrandTotalCover);
+      const sqlGrandVisa = Number(rawRecords[0]?.GrandTotalVisa);
+      const sqlGrandCobone = Number(rawRecords[0]?.GrandTotalCobone);
 
-      let totalSales = 0, totalCash = 0, totalVisa = 0, totalCL = 0, totalCover = 0;
+      let totalSales = 0, totalCash = 0, totalVisa = 0, totalCobone = 0, totalCL = 0, totalCover = 0;
       let totalNetRevenue = 0, totalServiceCharge = 0, totalSalesTax = 0, totalVoids = 0, totalVariance = 0;
       let totalFood = 0, totalBeverage = 0, totalOther = 0, totalCost = 0;
+      let totalFoodNet = 0, totalBeverageNet = 0, totalOtherNet = 0;
 
       for (const row of rawRecords) {
         totalSales += Number(row.Total) || 0; totalCash += Number(row.Cash) || 0;
-        totalVisa += Number(row.Visa) || 0; totalCL += Number(row["C/L"] ?? row.CL) || 0;
+        totalVisa += Number(row.Visa) || 0; totalCobone += Number(row.Cobone) || 0;
+        totalCL += Number(row["C/L"] ?? row.CL) || 0;
         totalCover += Number(row.Cover) || 0; totalNetRevenue += Number(row.TotalInv) || 0;
         totalServiceCharge += Number(row.ServiceCharge) || 0; totalSalesTax += Number(row.SalesTax) || 0;
         totalVoids += Number(row.TotalVoids) || 0; totalVariance += Number(row.Variance) || 0;
         if (secType === 1) {
           totalFood += Number(row.Food) || 0; totalBeverage += Number(row.Beverage) || 0;
           totalOther += Number(row.Other) || 0; totalCost += Number(row.Cost) || 0;
+          totalFoodNet += Number(row.FoodNet) || 0; totalBeverageNet += Number(row.BeverageNet) || 0;
+          totalOtherNet += Number(row.OtherNet) || 0;
         }
       }
 
-      totalSales = Number.isFinite(sqlGrandTotal) && sqlGrandTotal > 0 ? Math.round(sqlGrandTotal * 100) / 100 : Math.round(totalSales * 100) / 100;
-      totalCash = Number.isFinite(sqlGrandCash) ? Math.round(sqlGrandCash * 100) / 100 : Math.round(totalCash * 100) / 100;
-      totalVisa = Math.round(totalVisa * 100) / 100;
-      totalCL = Number.isFinite(sqlGrandCL) ? Math.round(sqlGrandCL * 100) / 100 : Math.round(totalCL * 100) / 100;
+      totalSales = Number.isFinite(sqlGrandTotal) && sqlGrandTotal > 0 ? Math.round((sqlGrandTotal + Number.EPSILON) * 100) / 100 : Math.round((totalSales + Number.EPSILON) * 100) / 100;
+      totalCash = Number.isFinite(sqlGrandCash) ? Math.round((sqlGrandCash + Number.EPSILON) * 100) / 100 : Math.round((totalCash + Number.EPSILON) * 100) / 100;
+      totalVisa = Number.isFinite(sqlGrandVisa) ? Math.round((sqlGrandVisa + Number.EPSILON) * 100) / 100 : Math.round((totalVisa + Number.EPSILON) * 100) / 100;
+      totalCobone = Number.isFinite(sqlGrandCobone) ? Math.round((sqlGrandCobone + Number.EPSILON) * 100) / 100 : Math.round((totalCobone + Number.EPSILON) * 100) / 100;
+      totalCL = Number.isFinite(sqlGrandCL) ? Math.round((sqlGrandCL + Number.EPSILON) * 100) / 100 : Math.round((totalCL + Number.EPSILON) * 100) / 100;
       if (Number.isFinite(sqlGrandCover)) totalCover = sqlGrandCover;
-      totalNetRevenue = Math.round(totalNetRevenue * 100) / 100;
-      totalServiceCharge = Math.round(totalServiceCharge * 100) / 100;
-      totalSalesTax = Math.round(totalSalesTax * 100) / 100;
-      totalVoids = Math.round(totalVoids * 100) / 100;
-      totalVariance = Math.abs(Math.round(totalVariance * 100) / 100) < 0.005 ? 0 : Math.round(totalVariance * 100) / 100;
+      totalNetRevenue = Math.round((totalNetRevenue + Number.EPSILON) * 100) / 100;
+      totalServiceCharge = Math.round((totalServiceCharge + Number.EPSILON) * 100) / 100;
+      totalSalesTax = Math.round((totalSalesTax + Number.EPSILON) * 100) / 100;
+      totalVoids = Math.round((totalVoids + Number.EPSILON) * 100) / 100;
+      totalVariance = Math.abs(Math.round((totalVariance + Number.EPSILON) * 100) / 100) < 0.005 ? 0 : Math.round((totalVariance + Number.EPSILON) * 100) / 100;
 
       const records = rawRecords.map((r) => {
-        const itemCash = Number(r.Cash) || 0, itemVisa = Number(r.Visa) || 0, itemCL = Number(r["C/L"] ?? r.CL) || 0;
-        const itemTotal = Number(r.Total) || itemCash + itemVisa + itemCL;
+        const itemCash = Math.round((Number(r.Cash) || 0) * 10000) / 10000;
+        const itemVisa = Math.round((Number(r.Visa) || 0) * 10000) / 10000;
+        const itemCobone = Math.round((Number(r.Cobone) || 0) * 10000) / 10000;
+        const itemCL = Math.round((Number(r["C/L"] ?? r.CL) || 0) * 10000) / 10000;
+        const itemTotal = Number(r.Total) ? Math.round(Number(r.Total) * 10000) / 10000 : Math.round((itemCash + itemVisa + itemCobone + itemCL) * 10000) / 10000;
         const itemCover = Number(r.Cover) || 0;
-        const itemNetRev = Number(r.TotalInv) || itemTotal / 1.14;
-        const totalCollected = itemCash + itemVisa + itemCL;
-        const variance = Math.abs(totalCollected - itemTotal) < 0.005 ? 0 : totalCollected - itemTotal;
+        const itemNetRev = Number(r.TotalInv) ? Math.round(Number(r.TotalInv) * 10000) / 10000 : Math.round((itemTotal / 1.14) * 10000) / 10000;
+        const totalCollected = Math.round((itemCash + itemVisa + itemCobone + itemCL) * 10000) / 10000;
+        const variance = Math.abs(totalCollected - itemTotal) < 0.005 ? 0 : Math.round((totalCollected - itemTotal) * 10000) / 10000;
         const rowKey = !isSummaryGran ? `${r.Branch_Code}-${r.Period}` : String(r.Branch_Code);
-        const rTot = Math.round(itemTotal * 100) / 100;
 
         return {
           branchCode: String(r.Branch_Code), name: r.Name, period: r.Period || null, cover: itemCover,
-          cash: secType === 1 ? Math.round(itemCash * 100) / 100 : itemCash,
-          visa: secType === 1 ? Math.round(itemVisa * 100) / 100 : itemVisa,
-          creditLine: secType === 1 ? Math.round(itemCL * 100) / 100 : itemCL,
-          total: secType === 1 ? rTot : itemTotal,
-          netRevenue: Math.round(itemNetRev * 100) / 100,
-          serviceCharge: Math.round((Number(r.ServiceCharge) || 0) * 100) / 100,
-          salesTax: Math.round((Number(r.SalesTax) || 0) * 100) / 100,
-          grandTotal: secType === 1 ? rTot : itemTotal,
-          totalCollected, totalVoids: Math.round((Number(r.TotalVoids) || 0) * 100) / 100,
+          cash: itemCash,
+          visa: itemVisa,
+          cobone: itemCobone,
+          creditLine: itemCL,
+          total: itemTotal,
+          netRevenue: itemNetRev,
+          serviceCharge: Math.round((Number(r.ServiceCharge) || 0) * 10000) / 10000,
+          salesTax: Math.round((Number(r.SalesTax) || 0) * 10000) / 10000,
+          grandTotal: itemTotal,
+          totalCollected, totalVoids: Math.round((Number(r.TotalVoids) || 0) * 10000) / 10000,
           voidCount: Number(r.VoidCount) || 0, voidDetails: voidMap.get(rowKey) || [], variance,
           marketShare: totalSales > 0 ? Math.round((itemTotal / totalSales) * 1000) / 10 : 0,
           avgTicket: itemCover > 0 ? Math.round((itemTotal / itemCover) * 100) / 100 : 0,
           ...(secType === 1 ? (() => {
-            const rFood = Math.round((Number(r.Food) || 0) * 100) / 100;
-            const rBev = Math.round((Number(r.Beverage) || 0) * 100) / 100;
-            return { food: rFood, beverage: rBev, other: Math.round((rTot - rFood - rBev) * 100) / 100, cost: Math.round((Number(r.Cost) || 0) * 100) / 100 };
+            const rFood = Math.round((Number(r.Food) || 0) * 10000) / 10000;
+            const rBev = Math.round((Number(r.Beverage) || 0) * 10000) / 10000;
+            const rFoodNet = Math.round((Number(r.FoodNet) || 0) * 10000) / 10000;
+            const rBevNet = Math.round((Number(r.BeverageNet) || 0) * 10000) / 10000;
+            const rOtherNet = Math.round((Number(r.OtherNet) || 0) * 10000) / 10000;
+            const diffOther = Math.round((itemTotal - rFood - rBev) * 10000) / 10000;
+            const rOther = Math.abs(diffOther) <= 0.05 ? 0 : diffOther;
+            return {
+              food: rFood,
+              beverage: rBev,
+              other: rOther,
+              foodNet: rFoodNet,
+              beverageNet: rBevNet,
+              otherNet: rOtherNet,
+              cost: Math.round((Number(r.Cost) || 0) * 10000) / 10000,
+            };
           })() : {}),
         };
       });
@@ -256,14 +279,17 @@ export class CaravanReportService {
         executionTimeMs: duration,
         filters: { startDate: sDate, endDate: eDate, granularity, branches, sectorType: secType },
         summary: {
-          totalSales, totalCash, totalVisa, totalCL, totalCover, totalNetRevenue,
+          totalSales, totalCash, totalVisa, totalCobone, totalCL, totalCover, totalNetRevenue,
           totalServiceCharge, totalSalesTax, totalVoids, totalVariance,
           ...(secType === 1 ? {
-            totalFood: Math.round(totalFood * 100) / 100, totalBeverage: Math.round(totalBeverage * 100) / 100,
-            totalOther: Math.round(totalOther * 100) / 100, totalCost: Math.round(totalCost * 100) / 100,
+            totalFood: Math.round((totalFood + Number.EPSILON) * 100) / 100, totalBeverage: Math.round((totalBeverage + Number.EPSILON) * 100) / 100,
+            totalOther: Math.round((totalOther + Number.EPSILON) * 100) / 100, totalCost: Math.round((totalCost + Number.EPSILON) * 100) / 100,
+            totalFoodNet: Math.round((totalFoodNet + Number.EPSILON) * 100) / 100, totalBeverageNet: Math.round((totalBeverageNet + Number.EPSILON) * 100) / 100,
+            totalOtherNet: Math.round((totalOtherNet + Number.EPSILON) * 100) / 100,
             foodPct: totalSales > 0 ? Math.round((totalFood / totalSales) * 1000) / 10 : 0,
             beveragePct: totalSales > 0 ? Math.round((totalBeverage / totalSales) * 1000) / 10 : 0,
             otherPct: totalSales > 0 ? Math.round((totalOther / totalSales) * 1000) / 10 : 0,
+            cobonePct: totalSales > 0 ? Math.round((totalCobone / totalSales) * 1000) / 10 : 0,
           } : {}),
           cashPct: totalSales > 0 ? Math.round((totalCash / totalSales) * 1000) / 10 : 0,
           visaPct: totalSales > 0 ? Math.round((totalVisa / totalSales) * 1000) / 10 : 0,

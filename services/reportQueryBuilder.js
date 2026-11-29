@@ -308,6 +308,9 @@ export function executeSectorSalesAndVoidsQueries(
         CAST(SUM(CASE WHEN g.[CategoryType] = 1 THEN ISNULL(sp.[Item_Qunt], 0) * ISNULL(sp.[Item_Price], 0) + ISNULL(sp.[item_Sels_Tax], 0) + ISNULL(sp.[item_Serves_Tax], 0) ELSE 0 END) AS DECIMAL(18, 4)) AS [Food],
         CAST(SUM(CASE WHEN g.[CategoryType] = 2 THEN ISNULL(sp.[Item_Qunt], 0) * ISNULL(sp.[Item_Price], 0) + ISNULL(sp.[item_Sels_Tax], 0) + ISNULL(sp.[item_Serves_Tax], 0) ELSE 0 END) AS DECIMAL(18, 4)) AS [Beverage],
         CAST(SUM(CASE WHEN ISNULL(g.[CategoryType], 0) NOT IN (1, 2) THEN ISNULL(sp.[Item_Qunt], 0) * ISNULL(sp.[Item_Price], 0) + ISNULL(sp.[item_Sels_Tax], 0) + ISNULL(sp.[item_Serves_Tax], 0) ELSE 0 END) AS DECIMAL(18, 4)) AS [Other],
+        CAST(SUM(CASE WHEN g.[CategoryType] = 1 THEN ISNULL(sp.[Item_Qunt], 0) * ISNULL(sp.[Item_Price], 0) ELSE 0 END) AS DECIMAL(18, 4)) AS [FoodNet],
+        CAST(SUM(CASE WHEN g.[CategoryType] = 2 THEN ISNULL(sp.[Item_Qunt], 0) * ISNULL(sp.[Item_Price], 0) ELSE 0 END) AS DECIMAL(18, 4)) AS [BeverageNet],
+        CAST(SUM(CASE WHEN ISNULL(g.[CategoryType], 0) NOT IN (1, 2) THEN ISNULL(sp.[Item_Qunt], 0) * ISNULL(sp.[Item_Price], 0) ELSE 0 END) AS DECIMAL(18, 4)) AS [OtherNet],
         CAST(SUM(ISNULL(sp.[Item_Qunt], 0) * ISNULL(it.[itemcost], 0)) AS DECIMAL(18, 4)) AS [Cost]
       FROM [dbo].[POS_Sub_post] sp WITH (NOLOCK)
       INNER JOIN TargetBranches tb ON tb.[Code] = sp.[Branch_Code]
@@ -317,7 +320,7 @@ export function executeSectorSalesAndVoidsQueries(
       GROUP BY sp.[Branch_Code] ${groupByItemPeriod}
     )` : "";
   const fbJoin = secType === 1 ? `LEFT JOIN ItemAgg i ON i.[Branch_Code] = s.[Branch_Code] ${joinItemPeriod}` : "";
-  const fbCols = secType === 1 ? "ISNULL(i.[Food], 0) AS [Food], ISNULL(i.[Beverage], 0) AS [Beverage], ISNULL(i.[Other], 0) AS [Other], ISNULL(i.[Cost], 0) AS [Cost]," : "";
+  const fbCols = secType === 1 ? "ISNULL(i.[Food], 0) AS [Food], ISNULL(i.[Beverage], 0) AS [Beverage], ISNULL(i.[Other], 0) AS [Other], ISNULL(i.[FoodNet], 0) AS [FoodNet], ISNULL(i.[BeverageNet], 0) AS [BeverageNet], ISNULL(i.[OtherNet], 0) AS [OtherNet], ISNULL(i.[Cost], 0) AS [Cost]," : "";
 
   const salesQuery = `
     WITH TargetBranches AS (
@@ -328,7 +331,8 @@ export function executeSectorSalesAndVoidsQueries(
       SELECT tb.[Code] AS [Branch_Code], tb.[Aname] AS [Name], ${selectSalesPeriod}
         SUM(CAST(ISNULL(p.[cover], 0) AS INT)) AS [Cover],
         SUM(CAST(ISNULL(p.[Cash], 0) AS DECIMAL(18, 4))) AS [Cash],
-        SUM(CAST(ISNULL(p.[Visa], 0) + ISNULL(p.[Visa2], 0) + ISNULL(p.[Visa3], 0) AS DECIMAL(18, 4))) AS [Visa],
+        SUM(CAST(ISNULL(p.[Visa], 0) + ISNULL(p.[Visa2], 0) + (CASE WHEN @sectorType = 1 THEN 0 ELSE ISNULL(p.[Visa3], 0) END) AS DECIMAL(18, 4))) AS [Visa],
+        SUM(CAST((CASE WHEN @sectorType = 1 THEN ISNULL(p.[Visa3], 0) ELSE 0 END) AS DECIMAL(18, 4))) AS [Cobone],
         SUM(CAST(ISNULL(p.[C/L], 0) AS DECIMAL(18, 4))) AS [CL],
         SUM(CAST(ISNULL(p.[Cash], 0) + ISNULL(p.[Visa], 0) + ISNULL(p.[Visa2], 0) + ISNULL(p.[Visa3], 0) + ISNULL(p.[C/L], 0) AS DECIMAL(18, 4))) AS [Total],
         SUM(CAST(ISNULL(p.[TotalInv], 0) AS DECIMAL(18, 4))) AS [TotalInv],
@@ -342,10 +346,11 @@ export function executeSectorSalesAndVoidsQueries(
     )
     ${fbCTE}
     SELECT s.[Branch_Code], s.[Name], ${outerSelectPeriod} ${fbCols}
-      s.[Cover], s.[Cash], s.[Visa], s.[CL] AS [C/L], s.[Total], s.[TotalInv], s.[ServiceCharge], s.[SalesTax],
-      ((s.[Cash] + s.[Visa] + s.[CL]) - s.[Total]) AS [Variance],
+      s.[Cover], s.[Cash], s.[Visa], s.[Cobone], s.[CL] AS [C/L], s.[Total], s.[TotalInv], s.[ServiceCharge], s.[SalesTax],
+      ((s.[Cash] + s.[Visa] + s.[Cobone] + s.[CL]) - s.[Total]) AS [Variance],
       SUM(s.[Total]) OVER () AS [GrandTotalNet], SUM(s.[Cash]) OVER () AS [GrandTotalCash],
-      SUM(s.[CL]) OVER () AS [GrandTotalCL], SUM(s.[Visa]) OVER () AS [GrandTotalVisa], SUM(s.[Cover]) OVER () AS [GrandTotalCover]
+      SUM(s.[CL]) OVER () AS [GrandTotalCL], SUM(s.[Visa]) OVER () AS [GrandTotalVisa],
+      SUM(s.[Cobone]) OVER () AS [GrandTotalCobone], SUM(s.[Cover]) OVER () AS [GrandTotalCover]
     FROM SalesAgg s ${fbJoin}
     ORDER BY ${orderByGran}${orderClause}
     OPTION (HASH JOIN, RECOMPILE);

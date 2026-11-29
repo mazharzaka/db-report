@@ -52,19 +52,17 @@ export function useMatrixAggregation({
   const restaurantData = useMemo(() => {
     if (sectorType !== 1) return null;
 
-    const applyMode = (val: number) => {
-      if (calcMode === 'net') return val / 1.14;
-      if (calcMode === 'vat') return val - val / 1.14;
-      return val;
-    };
-
-    let rawTotalFood = 0;
-    let rawTotalBeverage = 0;
-    let rawTotalOther = 0;
-    let rawTotalSales = 0;
-    let rawTotalCash = 0;
-    let rawTotalVisa = 0;
-    let rawTotalCL = 0;
+    let rawTotalFoodScaled = 0;
+    let rawTotalBeverageScaled = 0;
+    let rawTotalOtherScaled = 0;
+    let rawTotalFoodNetScaled = 0;
+    let rawTotalBeverageNetScaled = 0;
+    let rawTotalOtherNetScaled = 0;
+    let rawTotalSalesScaled = 0;
+    let rawTotalCashScaled = 0;
+    let rawTotalVisaScaled = 0;
+    let rawTotalCoboneScaled = 0;
+    let rawTotalCLScaled = 0;
 
     const branchSummaryMap = new Map<string, {
       branchCode: string;
@@ -72,9 +70,13 @@ export function useMatrixAggregation({
       food: number;
       beverage: number;
       other: number;
+      foodNet: number;
+      beverageNet: number;
+      otherNet: number;
       total: number;
       cash: number;
       visa: number;
+      cobone: number;
       cl: number;
     }>();
 
@@ -86,9 +88,13 @@ export function useMatrixAggregation({
         food: number;
         beverage: number;
         other: number;
+        foodNet: number;
+        beverageNet: number;
+        otherNet: number;
         total: number;
         cash: number;
         visa: number;
+        cobone: number;
         cl: number;
       }>;
     }>();
@@ -101,9 +107,13 @@ export function useMatrixAggregation({
         food: number;
         beverage: number;
         other: number;
+        foodNet: number;
+        beverageNet: number;
+        otherNet: number;
         total: number;
         cash: number;
         visa: number;
+        cobone: number;
         cl: number;
       }>;
     }>();
@@ -120,19 +130,27 @@ export function useMatrixAggregation({
       const food = Number((r as any).food) || 0;
       const beverage = Number((r as any).beverage) || 0;
       const other = Number((r as any).other) || 0;
+      const foodNet = (r as any).foodNet != null ? Number((r as any).foodNet) : food / 1.14;
+      const beverageNet = (r as any).beverageNet != null ? Number((r as any).beverageNet) : beverage / 1.14;
+      const otherNet = (r as any).otherNet != null ? Number((r as any).otherNet) : other / 1.14;
       const cash = Number(r.cash) || 0;
       const visa = Number(r.visa) || 0;
+      const cobone = Number((r as any).cobone) || 0;
       const cl = Number(r.creditLine ?? (r as any).cl) || 0;
       const rawTotal = Number(r.total) || 0;
-      const total = Math.abs(cash + visa + cl) > 0.0001 ? (cash + visa + cl) : rawTotal;
+      const total = Math.abs(cash + visa + cobone + cl) > 0.0001 ? (cash + visa + cobone + cl) : rawTotal;
 
-      rawTotalFood += food;
-      rawTotalBeverage += beverage;
-      rawTotalOther += other;
-      rawTotalSales += total;
-      rawTotalCash += cash;
-      rawTotalVisa += visa;
-      rawTotalCL += cl;
+      rawTotalFoodScaled += Math.round(food * 10000);
+      rawTotalBeverageScaled += Math.round(beverage * 10000);
+      rawTotalOtherScaled += Math.round(other * 10000);
+      rawTotalFoodNetScaled += Math.round(foodNet * 10000);
+      rawTotalBeverageNetScaled += Math.round(beverageNet * 10000);
+      rawTotalOtherNetScaled += Math.round(otherNet * 10000);
+      rawTotalSalesScaled += Math.round(total * 10000);
+      rawTotalCashScaled += Math.round(cash * 10000);
+      rawTotalVisaScaled += Math.round(visa * 10000);
+      rawTotalCoboneScaled += Math.round(cobone * 10000);
+      rawTotalCLScaled += Math.round(cl * 10000);
 
       // Summary
       if (!branchSummaryMap.has(branchCode)) {
@@ -142,9 +160,13 @@ export function useMatrixAggregation({
           food: 0,
           beverage: 0,
           other: 0,
+          foodNet: 0,
+          beverageNet: 0,
+          otherNet: 0,
           total: 0,
           cash: 0,
           visa: 0,
+          cobone: 0,
           cl: 0,
         });
       }
@@ -152,9 +174,13 @@ export function useMatrixAggregation({
       bs.food += food;
       bs.beverage += beverage;
       bs.other += other;
+      bs.foodNet += foodNet;
+      bs.beverageNet += beverageNet;
+      bs.otherNet += otherNet;
       bs.total += total;
       bs.cash += cash;
       bs.visa += visa;
+      bs.cobone += cobone;
       bs.cl += cl;
 
       // Month
@@ -170,9 +196,13 @@ export function useMatrixAggregation({
           food: 0,
           beverage: 0,
           other: 0,
+          foodNet: 0,
+          beverageNet: 0,
+          otherNet: 0,
           total: 0,
           cash: 0,
           visa: 0,
+          cobone: 0,
           cl: 0,
         });
       }
@@ -180,9 +210,13 @@ export function useMatrixAggregation({
       mb.food += food;
       mb.beverage += beverage;
       mb.other += other;
+      mb.foodNet += foodNet;
+      mb.beverageNet += beverageNet;
+      mb.otherNet += otherNet;
       mb.total += total;
       mb.cash += cash;
       mb.visa += visa;
+      mb.cobone += cobone;
       mb.cl += cl;
 
       // Day
@@ -198,9 +232,13 @@ export function useMatrixAggregation({
           food: 0,
           beverage: 0,
           other: 0,
+          foodNet: 0,
+          beverageNet: 0,
+          otherNet: 0,
           total: 0,
           cash: 0,
           visa: 0,
+          cobone: 0,
           cl: 0,
         });
       }
@@ -208,42 +246,120 @@ export function useMatrixAggregation({
       db.food += food;
       db.beverage += beverage;
       db.other += other;
+      db.foodNet += foodNet;
+      db.beverageNet += beverageNet;
+      db.otherNet += otherNet;
       db.total += total;
       db.cash += cash;
       db.visa += visa;
+      db.cobone += cobone;
       db.cl += cl;
     });
 
-    const summaryBranches: RestaurantBranchRow[] = Array.from(branchSummaryMap.values())
-      .map((b) => ({
+    const transformBranch = (b: {
+      branchCode: string;
+      name: string;
+      food: number;
+      beverage: number;
+      other: number;
+      foodNet: number;
+      beverageNet: number;
+      otherNet: number;
+      total: number;
+      cash: number;
+      visa: number;
+      cobone: number;
+      cl: number;
+    }): RestaurantBranchRow => {
+      if (calcMode === 'erp') {
+        return {
+          branchCode: b.branchCode,
+          name: b.name,
+          displayName: RESTAURANT_DISPLAY_NAMES[b.branchCode] || b.name,
+          food: b.foodNet,
+          beverage: b.beverageNet,
+          other: b.otherNet,
+          foodNet: b.foodNet,
+          beverageNet: b.beverageNet,
+          otherNet: b.otherNet,
+          total: b.total, // Exact Gross
+          cash: b.cash,
+          visa: b.visa,
+          cobone: b.cobone,
+          cl: b.cl,
+        };
+      }
+      if (calcMode === 'net') {
+        const f = b.foodNet;
+        const bev = b.beverageNet;
+        const oth = b.otherNet;
+        const tot = f + bev + oth;
+        return {
+          branchCode: b.branchCode,
+          name: b.name,
+          displayName: RESTAURANT_DISPLAY_NAMES[b.branchCode] || b.name,
+          food: f,
+          beverage: bev,
+          other: oth,
+          foodNet: f,
+          beverageNet: bev,
+          otherNet: oth,
+          total: tot,
+          cash: b.cash,
+          visa: b.visa,
+          cobone: b.cobone,
+          cl: b.cl,
+        };
+      }
+      if (calcMode === 'vat') {
+        const fVat = b.food - b.foodNet;
+        const bevVat = b.beverage - b.beverageNet;
+        const othVat = b.other - b.otherNet;
+        const totVat = fVat + bevVat + othVat;
+        return {
+          branchCode: b.branchCode,
+          name: b.name,
+          displayName: RESTAURANT_DISPLAY_NAMES[b.branchCode] || b.name,
+          food: fVat,
+          beverage: bevVat,
+          other: othVat,
+          foodNet: b.foodNet,
+          beverageNet: b.beverageNet,
+          otherNet: b.otherNet,
+          total: totVat,
+          cash: b.cash,
+          visa: b.visa,
+          cobone: b.cobone,
+          cl: b.cl,
+        };
+      }
+      // 'gross' or 'total'
+      return {
         branchCode: b.branchCode,
         name: b.name,
         displayName: RESTAURANT_DISPLAY_NAMES[b.branchCode] || b.name,
-        food: applyMode(b.food),
-        beverage: applyMode(b.beverage),
-        other: applyMode(b.other),
-        total: applyMode(b.total),
-        cash: applyMode(b.cash),
-        visa: applyMode(b.visa),
-        cl: applyMode(b.cl),
-      }))
+        food: b.food,
+        beverage: b.beverage,
+        other: b.other,
+        foodNet: b.foodNet,
+        beverageNet: b.beverageNet,
+        otherNet: b.otherNet,
+        total: b.total,
+        cash: b.cash,
+        visa: b.visa,
+        cobone: b.cobone,
+        cl: b.cl,
+      };
+    };
+
+    const summaryBranches: RestaurantBranchRow[] = Array.from(branchSummaryMap.values())
+      .map(transformBranch)
       .sort((a, b) => b.total - a.total);
 
     const monthGroups = Array.from(monthMap.entries())
       .map(([monthKey, m]) => {
         const bList: RestaurantBranchRow[] = Array.from(m.branches.values())
-          .map((b) => ({
-            branchCode: b.branchCode,
-            name: b.name,
-            displayName: RESTAURANT_DISPLAY_NAMES[b.branchCode] || b.name,
-            food: applyMode(b.food),
-            beverage: applyMode(b.beverage),
-            other: applyMode(b.other),
-            total: applyMode(b.total),
-            cash: applyMode(b.cash),
-            visa: applyMode(b.visa),
-            cl: applyMode(b.cl),
-          }))
+          .map(transformBranch)
           .sort((a, b) => b.total - a.total);
 
         return {
@@ -255,6 +371,7 @@ export function useMatrixAggregation({
           total: bList.reduce((s, b) => s + b.total, 0),
           cash: bList.reduce((s, b) => s + b.cash, 0),
           visa: bList.reduce((s, b) => s + b.visa, 0),
+          cobone: bList.reduce((s, b) => s + b.cobone, 0),
           cl: bList.reduce((s, b) => s + b.cl, 0),
           branches: bList,
         };
@@ -267,18 +384,7 @@ export function useMatrixAggregation({
     const dayGroups = Array.from(dayMap.entries())
       .map(([dateKey, d]) => {
         const bList: RestaurantBranchRow[] = Array.from(d.branches.values())
-          .map((b) => ({
-            branchCode: b.branchCode,
-            name: b.name,
-            displayName: RESTAURANT_DISPLAY_NAMES[b.branchCode] || b.name,
-            food: applyMode(b.food),
-            beverage: applyMode(b.beverage),
-            other: applyMode(b.other),
-            total: applyMode(b.total),
-            cash: applyMode(b.cash),
-            visa: applyMode(b.visa),
-            cl: applyMode(b.cl),
-          }))
+          .map(transformBranch)
           .sort((a, b) => b.total - a.total);
 
         return {
@@ -289,6 +395,7 @@ export function useMatrixAggregation({
           total: bList.reduce((s, b) => s + b.total, 0),
           cash: bList.reduce((s, b) => s + b.cash, 0),
           visa: bList.reduce((s, b) => s + b.visa, 0),
+          cobone: bList.reduce((s, b) => s + b.cobone, 0),
           cl: bList.reduce((s, b) => s + b.cl, 0),
           branches: bList,
         };
@@ -298,14 +405,57 @@ export function useMatrixAggregation({
         return sortOrder === 'asc' ? cmp : -cmp;
       });
 
+    const rawTotalFood = rawTotalFoodScaled / 10000;
+    const rawTotalBeverage = rawTotalBeverageScaled / 10000;
+    const rawTotalOther = rawTotalOtherScaled / 10000;
+    const rawTotalFoodNet = rawTotalFoodNetScaled / 10000;
+    const rawTotalBeverageNet = rawTotalBeverageNetScaled / 10000;
+    const rawTotalOtherNet = rawTotalOtherNetScaled / 10000;
+    const rawTotalSales = rawTotalSalesScaled / 10000;
+    const rawTotalCash = rawTotalCashScaled / 10000;
+    const rawTotalVisa = rawTotalVisaScaled / 10000;
+    const rawTotalCobone = rawTotalCoboneScaled / 10000;
+    const rawTotalCL = rawTotalCLScaled / 10000;
+
+    const round2 = (val: number) => Math.round((val + Number.EPSILON) * 100) / 100;
+    let grandFood = round2(rawTotalFood);
+    let grandBeverage = round2(rawTotalBeverage);
+    let grandOther = round2(rawTotalOther);
+    let grandTotal = round2(rawTotalSales);
+    const grandCash = round2(rawTotalCash);
+    const grandVisa = round2(rawTotalVisa);
+    const grandCobone = round2(rawTotalCobone);
+    const grandCL = round2(rawTotalCL);
+
+    if (calcMode === 'erp') {
+      grandFood = round2(rawTotalFoodNet);
+      grandBeverage = round2(rawTotalBeverageNet);
+      grandOther = round2(rawTotalOtherNet);
+      grandTotal = round2(rawTotalSales); // Exact Gross Total
+    } else if (calcMode === 'net') {
+      grandFood = round2(rawTotalFoodNet);
+      grandBeverage = round2(rawTotalBeverageNet);
+      grandOther = round2(rawTotalOtherNet);
+      grandTotal = round2(rawTotalFoodNet + rawTotalBeverageNet + rawTotalOtherNet);
+    } else if (calcMode === 'vat') {
+      const vFood = rawTotalFood - rawTotalFoodNet;
+      const vBev = rawTotalBeverage - rawTotalBeverageNet;
+      const vOth = rawTotalOther - rawTotalOtherNet;
+      grandFood = round2(vFood);
+      grandBeverage = round2(vBev);
+      grandOther = round2(vOth);
+      grandTotal = round2(vFood + vBev + vOth);
+    }
+
     return {
-      grandFood: applyMode(rawTotalFood),
-      grandBeverage: applyMode(rawTotalBeverage),
-      grandOther: applyMode(rawTotalOther),
-      grandTotal: applyMode(rawTotalSales),
-      grandCash: applyMode(rawTotalCash),
-      grandVisa: applyMode(rawTotalVisa),
-      grandCL: applyMode(rawTotalCL),
+      grandFood,
+      grandBeverage,
+      grandOther,
+      grandTotal,
+      grandCash,
+      grandVisa,
+      grandCobone,
+      grandCL,
       summaryBranches,
       monthGroups,
       dayGroups,
@@ -563,27 +713,34 @@ export function useMatrixAggregation({
         return sortOrder === 'asc' ? cmp : -cmp;
       });
 
-      let rawOverallTotal = 0;
-      let rawOverallCash = 0;
-      let rawOverallVisa = 0;
-      let rawOverallCoupons = 0;
+      let rawOverallTotalScaled = 0;
+      let rawOverallCashScaled = 0;
+      let rawOverallVisaScaled = 0;
+      let rawOverallCouponsScaled = 0;
 
       sortedRows.forEach((r) => {
-        rawOverallTotal += Number(r.totalTicketRev) || 0;
-        rawOverallCash += Number(r.cash) || 0;
-        rawOverallVisa += Number(r.visa) || 0;
-        rawOverallCoupons += Number(r.cl) || 0;
+        rawOverallTotalScaled += Math.round((Number(r.totalTicketRev) || 0) * 10000);
+        rawOverallCashScaled += Math.round((Number(r.cash) || 0) * 10000);
+        rawOverallVisaScaled += Math.round((Number(r.visa) || 0) * 10000);
+        rawOverallCouponsScaled += Math.round((Number(r.cl) || 0) * 10000);
       });
+
+      const rawOverallTotal = rawOverallTotalScaled / 10000;
+      const rawOverallCash = rawOverallCashScaled / 10000;
+      const rawOverallVisa = rawOverallVisaScaled / 10000;
+      const rawOverallCoupons = rawOverallCouponsScaled / 10000;
+
+      const r2 = (val: number) => Math.round((val + Number.EPSILON) * 100) / 100;
 
       return {
         columns: [] as MatrixColumn[],
         matrixRows: sortedRows,
         columnTotals: {} as Record<string, number>,
-        grandTotal: rawOverallTotal,
-        grandCash: rawOverallCash,
-        grandVisa: rawOverallVisa,
-        grandCoupons: rawOverallCoupons,
-        grandCashVisa: rawOverallCash + rawOverallVisa,
+        grandTotal: r2(rawOverallTotal),
+        grandCash: r2(rawOverallCash),
+        grandVisa: r2(rawOverallVisa),
+        grandCoupons: r2(rawOverallCoupons),
+        grandCashVisa: r2(rawOverallCash + rawOverallVisa),
         grandFood: 0,
         grandBeverage: 0,
         grandOther: 0,
@@ -598,19 +755,19 @@ export function useMatrixAggregation({
       return sortOrder === 'asc' ? cmp : -cmp;
     });
 
-    const rawColTotals: Record<string, number> = {};
+    const rawColTotalsScaled: Record<string, number> = {};
     cols.forEach((c) => {
-      rawColTotals[c.branchCode] = 0;
+      rawColTotalsScaled[c.branchCode] = 0;
     });
 
-    let rawOverallTotal = 0;
-    let rawOverallCash = 0;
-    let rawOverallVisa = 0;
-    let rawOverallCoupons = 0;
-    let rawOverallFood = 0;
-    let rawOverallBeverage = 0;
-    let rawOverallOther = 0;
-    let rawOverallCost = 0;
+    let rawOverallTotalScaled = 0;
+    let rawOverallCashScaled = 0;
+    let rawOverallVisaScaled = 0;
+    let rawOverallCouponsScaled = 0;
+    let rawOverallFoodScaled = 0;
+    let rawOverallBeverageScaled = 0;
+    let rawOverallOtherScaled = 0;
+    let rawOverallCostScaled = 0;
 
     const applyCalcMode = (val: number, mode: CalcMode) => {
       if (mode === 'net') return val / 1.14;
@@ -652,7 +809,7 @@ export function useMatrixAggregation({
           rawDailyCoupons += itemCl;
         }
 
-        rawColTotals[col.branchCode] = (rawColTotals[col.branchCode] || 0) + itemBaseTotal;
+        rawColTotalsScaled[col.branchCode] = (rawColTotalsScaled[col.branchCode] || 0) + Math.round(itemBaseTotal * 10000);
       });
 
       if (datePaymentMap.has(date)) {
@@ -696,10 +853,10 @@ export function useMatrixAggregation({
       const rowCoupons = applyCalcMode(rawDailyCoupons, calcMode);
       const rowCashVisa = rowCash + rowVisa;
 
-      rawOverallTotal += rawDailyTotal;
-      rawOverallCash += rawDailyCash;
-      rawOverallVisa += rawDailyVisa;
-      rawOverallCoupons += rawDailyCoupons;
+      rawOverallTotalScaled += Math.round(rawDailyTotal * 10000);
+      rawOverallCashScaled += Math.round(rawDailyCash * 10000);
+      rawOverallVisaScaled += Math.round(rawDailyVisa * 10000);
+      rawOverallCouponsScaled += Math.round(rawDailyCoupons * 10000);
 
       const fb = dateFbMap?.get(date) || { food: 0, beverage: 0, other: 0, cost: 0 };
       const rowFood = applyCalcMode(fb.food, calcMode);
@@ -707,10 +864,10 @@ export function useMatrixAggregation({
       const rowOther = applyCalcMode(fb.other, calcMode);
       const rowCost = applyCalcMode(fb.cost, calcMode);
 
-      rawOverallFood += fb.food;
-      rawOverallBeverage += fb.beverage;
-      rawOverallOther += fb.other;
-      rawOverallCost += fb.cost;
+      rawOverallFoodScaled += Math.round(fb.food * 10000);
+      rawOverallBeverageScaled += Math.round(fb.beverage * 10000);
+      rawOverallOtherScaled += Math.round(fb.other * 10000);
+      rawOverallCostScaled += Math.round(fb.cost * 10000);
 
       return {
         date,
@@ -727,16 +884,28 @@ export function useMatrixAggregation({
       };
     });
 
+    const r2 = (val: number) => Math.round((val + Number.EPSILON) * 100) / 100;
+
     const colTotalsAcc: Record<string, number> = {};
     cols.forEach((c) => {
-      colTotalsAcc[c.branchCode] = applyCalcMode(rawColTotals[c.branchCode] || 0, calcMode);
+      const rawColTot = (rawColTotalsScaled[c.branchCode] || 0) / 10000;
+      colTotalsAcc[c.branchCode] = r2(applyCalcMode(rawColTot, calcMode));
     });
 
-    const grandTotalVal = applyCalcMode(rawOverallTotal, calcMode);
-    const grandCashVal = applyCalcMode(rawOverallCash, calcMode);
-    const grandVisaVal = applyCalcMode(rawOverallVisa, calcMode);
-    const grandCouponsVal = applyCalcMode(rawOverallCoupons, calcMode);
-    const grandCashVisaVal = grandCashVal + grandVisaVal;
+    const rawOverallTotal = rawOverallTotalScaled / 10000;
+    const rawOverallCash = rawOverallCashScaled / 10000;
+    const rawOverallVisa = rawOverallVisaScaled / 10000;
+    const rawOverallCoupons = rawOverallCouponsScaled / 10000;
+    const rawOverallFood = rawOverallFoodScaled / 10000;
+    const rawOverallBeverage = rawOverallBeverageScaled / 10000;
+    const rawOverallOther = rawOverallOtherScaled / 10000;
+    const rawOverallCost = rawOverallCostScaled / 10000;
+
+    const grandTotalVal = r2(applyCalcMode(rawOverallTotal, calcMode));
+    const grandCashVal = r2(applyCalcMode(rawOverallCash, calcMode));
+    const grandVisaVal = r2(applyCalcMode(rawOverallVisa, calcMode));
+    const grandCouponsVal = r2(applyCalcMode(rawOverallCoupons, calcMode));
+    const grandCashVisaVal = r2(grandCashVal + grandVisaVal);
 
     return {
       columns: cols,
@@ -747,63 +916,76 @@ export function useMatrixAggregation({
       grandVisa: grandVisaVal,
       grandCoupons: grandCouponsVal,
       grandCashVisa: grandCashVisaVal,
-      grandFood: applyCalcMode(rawOverallFood, calcMode),
-      grandBeverage: applyCalcMode(rawOverallBeverage, calcMode),
-      grandOther: applyCalcMode(rawOverallOther, calcMode),
-      grandCost: applyCalcMode(rawOverallCost, calcMode),
+      grandFood: r2(applyCalcMode(rawOverallFood, calcMode)),
+      grandBeverage: r2(applyCalcMode(rawOverallBeverage, calcMode)),
+      grandOther: r2(applyCalcMode(rawOverallOther, calcMode)),
+      grandCost: r2(applyCalcMode(rawOverallCost, calcMode)),
     };
   }, [aggregatedData, sortOrder, calcMode, rows, sectorType]);
 
   // 5. Gate Totals (Type 5)
   const gateTotals = useMemo(() => {
     if (sectorType !== 5) return null;
-    const t = {
-      silverRev: 0, silverSold: 0,
-      goldenRev: 0, goldenSold: 0,
-      silverComboRev: 0, silverComboSold: 0,
-      familyRev: 0, familySold: 0,
-      smRev: 0, smSold: 0, smFree: 0,
-      promoRev: 0, promoSold: 0,
-      bgRev: 0, bgVouchers: 0,
-      totalTicketRev: 0, totalTicketSold: 0, totalFree: 0,
-      grr: 0,
-      cash: 0, visa: 0, cl: 0,
-      entranceGross: 0, theaterGross: 0, taftafGross: 0, totalVat: 0, netRevenue: 0,
-      stdEntranceGross: 0, stdTheaterGross: 0, stdTaftafGross: 0,
-    };
+    let silverRevScaled = 0, goldenRevScaled = 0, silverComboRevScaled = 0, familyRevScaled = 0;
+    let smRevScaled = 0, promoRevScaled = 0, bgRevScaled = 0;
+    let totalTicketRevScaled = 0, grrScaled = 0, cashScaled = 0, visaScaled = 0, clScaled = 0;
+    let entranceGrossScaled = 0, theaterGrossScaled = 0, taftafGrossScaled = 0;
+    let totalVatScaled = 0, netRevenueScaled = 0;
+    let stdEntranceGrossScaled = 0, stdTheaterGrossScaled = 0, stdTaftafGrossScaled = 0;
+    let silverSold = 0, goldenSold = 0, silverComboSold = 0, familySold = 0;
+    let smSold = 0, smFree = 0, promoSold = 0, bgVouchers = 0;
+    let totalTicketSold = 0, totalFree = 0;
+
     matrixRows.forEach((r: any) => {
-      t.silverRev += Number(r.silverRev) || 0;
-      t.silverSold += Number(r.silverSold) || 0;
-      t.goldenRev += Number(r.goldenRev) || 0;
-      t.goldenSold += Number(r.goldenSold) || 0;
-      t.silverComboRev += Number(r.silverComboRev) || 0;
-      t.silverComboSold += Number(r.silverComboSold) || 0;
-      t.familyRev += Number(r.familyRev) || 0;
-      t.familySold += Number(r.familySold) || 0;
-      t.smRev += Number(r.smRev) || 0;
-      t.smSold += Number(r.smSold) || 0;
-      t.smFree += Number(r.smFree) || 0;
-      t.promoRev += Number(r.promoRev) || 0;
-      t.promoSold += Number(r.promoSold) || 0;
-      t.bgRev += Number(r.bgRev) || 0;
-      t.bgVouchers += Number(r.bgVouchers || (r.bgRev > 0 ? 1 : 0)) || 0;
-      t.totalTicketRev += Number(r.totalTicketRev) || 0;
-      t.totalTicketSold += Number(r.totalTicketSold) || 0;
-      t.totalFree += Number(r.totalFree) || 0;
-      t.grr += Number(r.grr) || 0;
-      t.cash += Number(r.cash) || 0;
-      t.visa += Number(r.visa) || 0;
-      t.cl += Number(r.cl) || 0;
-      t.entranceGross += Number(r.entranceGross) || 0;
-      t.theaterGross += Number(r.theaterGross) || 0;
-      t.taftafGross += Number(r.taftafGross) || 0;
-      t.totalVat += Number(r.totalVat) || 0;
-      t.netRevenue += Number(r.netRevenue) || 0;
-      t.stdEntranceGross += Number(r.stdEntranceGross) || 0;
-      t.stdTheaterGross += Number(r.stdTheaterGross) || 0;
-      t.stdTaftafGross += Number(r.stdTaftafGross) || 0;
+      silverRevScaled += Math.round((Number(r.silverRev) || 0) * 10000);
+      silverSold += Number(r.silverSold) || 0;
+      goldenRevScaled += Math.round((Number(r.goldenRev) || 0) * 10000);
+      goldenSold += Number(r.goldenSold) || 0;
+      silverComboRevScaled += Math.round((Number(r.silverComboRev) || 0) * 10000);
+      silverComboSold += Number(r.silverComboSold) || 0;
+      familyRevScaled += Math.round((Number(r.familyRev) || 0) * 10000);
+      familySold += Number(r.familySold) || 0;
+      smRevScaled += Math.round((Number(r.smRev) || 0) * 10000);
+      smSold += Number(r.smSold) || 0;
+      smFree += Number(r.smFree) || 0;
+      promoRevScaled += Math.round((Number(r.promoRev) || 0) * 10000);
+      promoSold += Number(r.promoSold) || 0;
+      bgRevScaled += Math.round((Number(r.bgRev) || 0) * 10000);
+      bgVouchers += Number(r.bgVouchers || (r.bgRev > 0 ? 1 : 0)) || 0;
+      totalTicketRevScaled += Math.round((Number(r.totalTicketRev) || 0) * 10000);
+      totalTicketSold += Number(r.totalTicketSold) || 0;
+      totalFree += Number(r.totalFree) || 0;
+      grrScaled += Math.round((Number(r.grr) || 0) * 10000);
+      cashScaled += Math.round((Number(r.cash) || 0) * 10000);
+      visaScaled += Math.round((Number(r.visa) || 0) * 10000);
+      clScaled += Math.round((Number(r.cl) || 0) * 10000);
+      entranceGrossScaled += Math.round((Number(r.entranceGross) || 0) * 10000);
+      theaterGrossScaled += Math.round((Number(r.theaterGross) || 0) * 10000);
+      taftafGrossScaled += Math.round((Number(r.taftafGross) || 0) * 10000);
+      totalVatScaled += Math.round((Number(r.totalVat) || 0) * 10000);
+      netRevenueScaled += Math.round((Number(r.netRevenue) || 0) * 10000);
+      stdEntranceGrossScaled += Math.round((Number(r.stdEntranceGross) || 0) * 10000);
+      stdTheaterGrossScaled += Math.round((Number(r.stdTheaterGross) || 0) * 10000);
+      stdTaftafGrossScaled += Math.round((Number(r.stdTaftafGross) || 0) * 10000);
     });
-    return t;
+
+    const r2 = (scaled: number) => Math.round(((scaled / 10000) + Number.EPSILON) * 100) / 100;
+
+    return {
+      silverRev: r2(silverRevScaled), silverSold,
+      goldenRev: r2(goldenRevScaled), goldenSold,
+      silverComboRev: r2(silverComboRevScaled), silverComboSold,
+      familyRev: r2(familyRevScaled), familySold,
+      smRev: r2(smRevScaled), smSold, smFree,
+      promoRev: r2(promoRevScaled), promoSold,
+      bgRev: r2(bgRevScaled), bgVouchers,
+      totalTicketRev: r2(totalTicketRevScaled), totalTicketSold, totalFree,
+      grr: r2(grrScaled),
+      cash: r2(cashScaled), visa: r2(visaScaled), cl: r2(clScaled),
+      entranceGross: r2(entranceGrossScaled), theaterGross: r2(theaterGrossScaled), taftafGross: r2(taftafGrossScaled),
+      totalVat: r2(totalVatScaled), netRevenue: r2(netRevenueScaled),
+      stdEntranceGross: r2(stdEntranceGrossScaled), stdTheaterGross: r2(stdTheaterGrossScaled), stdTaftafGross: r2(stdTaftafGrossScaled),
+    };
   }, [matrixRows, sectorType]);
 
   // 6. Header Groups for Type 6 (OTH)
@@ -868,7 +1050,7 @@ export function useMatrixAggregation({
 
   const totalTableCols = useMemo(() => {
     if (isRestaurants) {
-      return 1 + (restaurantColumns.length * 4) + 1 + (calcMode === 'vat' ? 0 : 3);
+      return 1 + (restaurantColumns.length * 4) + 1 + (calcMode === 'vat' ? 0 : 4);
     }
     if (sectorType === 5) {
       return 29;
@@ -891,6 +1073,7 @@ export function useMatrixAggregation({
     grandTotal,
     grandCash,
     grandVisa,
+    grandCobone: isRestaurants ? (restaurantData?.grandCobone || 0) : 0,
     grandCoupons,
     grandCashVisa,
     grandFood,

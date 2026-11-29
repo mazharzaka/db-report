@@ -59,7 +59,15 @@ export const DailyRevenueMatrix = React.memo(function DailyRevenueMatrix({
   );
   const [exporting, setExporting] = useState(false);
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
-  const [calcMode, setCalcMode] = useState<CalcMode>("total");
+  const [calcMode, setCalcMode] = useState<CalcMode>(sectorType === 1 ? "erp" : "total");
+
+  useEffect(() => {
+    if (sectorType === 1) {
+      setCalcMode("erp");
+    } else {
+      setCalcMode("total");
+    }
+  }, [sectorType]);
 
   // Sector 2 (Paid Rides) ride status filter
   const [internalRideStatusFilter, setInternalRideStatusFilter] =
@@ -83,6 +91,7 @@ export const DailyRevenueMatrix = React.memo(function DailyRevenueMatrix({
     grandTotal,
     grandCash,
     grandVisa,
+    grandCobone,
     grandCoupons,
     grandFood,
     grandBeverage,
@@ -291,6 +300,7 @@ export const DailyRevenueMatrix = React.memo(function DailyRevenueMatrix({
         columnTotals,
         grandCash,
         grandVisa,
+        grandCobone,
         grandCoupons,
         grandTotal,
         grandFood,
@@ -528,6 +538,7 @@ export const DailyRevenueMatrix = React.memo(function DailyRevenueMatrix({
                 grandTotal={grandTotal}
                 grandCash={grandCash}
                 grandVisa={grandVisa}
+                grandCobone={grandCobone}
                 grandCoupons={grandCoupons}
                 grandFood={grandFood}
                 grandBeverage={grandBeverage}
@@ -643,11 +654,13 @@ export const DailyRevenueMatrix = React.memo(function DailyRevenueMatrix({
         <span>
           * الحالة الحالية: نوع الاحتساب [
           <strong>
-            {calcMode === "net"
-              ? "الصافي (Net Sales)"
-              : calcMode === "vat"
-                ? "الضريبة (VAT 14%)"
-                : "الإجمالي الشامل (Total Gross)"}
+            {calcMode === "erp"
+              ? "القياسي (الأصناف صافي — الإجمالي شامل الضريبة والخدمة)"
+              : calcMode === "net"
+                ? "الصافي (Net Sales)"
+                : calcMode === "vat"
+                  ? "الضريبة (VAT 14%)"
+                  : "الإجمالي الشامل (Total Gross)"}
           </strong>
           ]
         </span>

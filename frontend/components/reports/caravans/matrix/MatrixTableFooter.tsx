@@ -18,6 +18,7 @@ interface MatrixTableFooterProps {
   grandTotal: number;
   grandCash: number;
   grandVisa: number;
+  grandCobone?: number;
   grandCoupons: number;
   grandFood: number;
   grandBeverage: number;
@@ -36,6 +37,7 @@ export const MatrixTableFooter = React.memo(function MatrixTableFooter({
   grandTotal,
   grandCash,
   grandVisa,
+  grandCobone = 0,
   grandCoupons,
   grandFood,
   grandBeverage,
@@ -83,6 +85,9 @@ export const MatrixTableFooter = React.memo(function MatrixTableFooter({
               </td>
               <td className="px-4 py-4 text-left font-mono text-base font-bold min-w-[125px] text-blue-300 bg-[#4c0519] border-e border-white/10 tabular-nums whitespace-nowrap">
                 {MONEY_FORMATTER.format(grandVisa)}
+              </td>
+              <td className="px-4 py-4 text-left font-mono text-base font-bold min-w-[125px] text-purple-300 bg-[#4c0519] border-e border-white/10 tabular-nums whitespace-nowrap">
+                {MONEY_FORMATTER.format(grandCobone)}
               </td>
               <td className="px-4 py-4 text-left font-mono text-base font-bold min-w-[125px] text-amber-300 bg-[#4c0519] tabular-nums whitespace-nowrap">
                 {MONEY_FORMATTER.format(grandCoupons)}

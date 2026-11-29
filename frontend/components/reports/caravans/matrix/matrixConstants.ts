@@ -23,7 +23,7 @@ export interface MatrixColumn {
   name: string;
 }
 
-export type CalcMode = 'total' | 'net' | 'vat';
+export type CalcMode = 'total' | 'gross' | 'net' | 'vat' | 'erp';
 export type MatrixViewMode = 'net' | 'vat' | 'total'; // Backward compatibility
 export type RideStatusFilter = 'active' | 'inactive' | 'all';
 
@@ -33,11 +33,15 @@ export interface MatrixRowData {
   rowTotal: number;
   rowCash: number;
   rowVisa: number;
+  rowCobone?: number;
   rowCoupons: number;
   rowCashVisa: number;
   food?: number;
   beverage?: number;
   other?: number;
+  foodNet?: number;
+  beverageNet?: number;
+  otherNet?: number;
   cost?: number;
 }
 
@@ -55,9 +59,13 @@ export interface RestaurantBranchRow {
   food: number;
   beverage: number;
   other: number;
+  foodNet?: number;
+  beverageNet?: number;
+  otherNet?: number;
   total: number;
   cash: number;
   visa: number;
+  cobone: number;
   cl: number;
 }
 

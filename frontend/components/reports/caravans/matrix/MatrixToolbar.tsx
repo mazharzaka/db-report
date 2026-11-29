@@ -108,41 +108,97 @@ export const MatrixToolbar = React.memo(function MatrixToolbar({
           <Receipt className={`h-4 w-4 ${theme.accentText}`} />
           <span>معادلة الاحتساب:</span>
         </span>
-        <div className="inline-flex bg-slate-200/60 dark:bg-zinc-800/80 p-1 rounded-xl shadow-inner">
-          <button
-            type="button"
-            onClick={() => setCalcMode('total')}
-            className={`px-4 py-2 text-sm font-bold rounded-lg transition-all ${
-              calcMode === 'total'
-                ? `${theme.btnActive} shadow-sm`
-                : 'text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200'
-            }`}
-          >
-            الإجمالي الشامل (Total Gross)
-          </button>
-          <button
-            type="button"
-            onClick={() => setCalcMode('net')}
-            className={`px-4 py-2 text-sm font-bold rounded-lg transition-all ${
-              calcMode === 'net'
-                ? `${theme.btnActive} shadow-sm`
-                : 'text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200'
-            }`}
-          >
-            الصافي (Net Sales)
-          </button>
-          <button
-            type="button"
-            onClick={() => setCalcMode('vat')}
-            className={`px-4 py-2 text-sm font-bold rounded-lg transition-all ${
-              calcMode === 'vat'
-                ? `${theme.btnActive} shadow-sm`
-                : 'text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200'
-            }`}
-          >
-            الضريبة (VAT 14%)
-          </button>
-        </div>
+        {isRestaurants ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex bg-slate-200/60 dark:bg-zinc-800/80 p-1 rounded-xl shadow-inner gap-1">
+              <button
+                type="button"
+                onClick={() => setCalcMode('erp')}
+                className={`px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all ${
+                  calcMode === 'erp'
+                    ? `${theme.btnActive} shadow-sm`
+                    : 'text-slate-600 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200'
+                }`}
+              >
+                القياسي
+              </button>
+              <button
+                type="button"
+                onClick={() => setCalcMode('gross')}
+                className={`px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all ${
+                  calcMode === 'gross' || calcMode === 'total'
+                    ? `${theme.btnActive} shadow-sm`
+                    : 'text-slate-600 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200'
+                }`}
+              >
+                شامل
+              </button>
+              <button
+                type="button"
+                onClick={() => setCalcMode('net')}
+                className={`px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all ${
+                  calcMode === 'net'
+                    ? `${theme.btnActive} shadow-sm`
+                    : 'text-slate-600 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200'
+                }`}
+              >
+                صافي
+              </button>
+              <button
+                type="button"
+                onClick={() => setCalcMode('vat')}
+                className={`px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all ${
+                  calcMode === 'vat'
+                    ? `${theme.btnActive} shadow-sm`
+                    : 'text-slate-600 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200'
+                }`}
+              >
+                الضريبة
+              </button>
+            </div>
+            {calcMode === 'erp' && (
+              <span className="text-[11px] font-medium text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 px-2.5 py-1 rounded-md border border-rose-200/60 dark:border-rose-900/50">
+                الأصناف صافي — الإجمالي شامل الضريبة والخدمة
+              </span>
+            )}
+          </div>
+        ) : (
+          <div className="inline-flex bg-slate-200/60 dark:bg-zinc-800/80 p-1 rounded-xl shadow-inner">
+            <button
+              type="button"
+              onClick={() => setCalcMode('total')}
+              className={`px-4 py-2 text-sm font-bold rounded-lg transition-all ${
+                calcMode === 'total' || calcMode === 'gross'
+                  ? `${theme.btnActive} shadow-sm`
+                  : 'text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200'
+              }`}
+            >
+              الإجمالي الشامل (Total Gross)
+            </button>
+            <button
+              type="button"
+              onClick={() => setCalcMode('net')}
+              className={`px-4 py-2 text-sm font-bold rounded-lg transition-all ${
+                calcMode === 'net'
+                  ? `${theme.btnActive} shadow-sm`
+                  : 'text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200'
+              }`}
+            >
+              الصافي (Net Sales)
+            </button>
+            <button
+              type="button"
+              onClick={() => setCalcMode('vat')}
+              className={`px-4 py-2 text-sm font-bold rounded-lg transition-all ${
+                calcMode === 'vat'
+                  ? `${theme.btnActive} shadow-sm`
+                  : 'text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200'
+              }`}
+            >
+              الضريبة (VAT 14%)
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Sector 2 Paid Rides Filter */}

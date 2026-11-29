@@ -218,7 +218,7 @@ export async function fetchGatesReportData({
       rec.name = `بوابات ${rec.period || rec.date}`;
       rec.branchCode = "gates";
       for (const [k, v] of Object.entries(rec)) {
-        if (typeof v === "number") rec[k] = Math.round(v * 100) / 100;
+        if (typeof v === "number") rec[k] = Math.round(v * 10000) / 10000;
       }
       records.push(rec);
     }
@@ -257,7 +257,7 @@ export async function fetchGatesReportData({
     summary.revenueGrowthPct = 0;
     summary.marketShare = 100;
     for (const [k, v] of Object.entries(summary)) {
-      if (typeof v === "number") summary[k] = Math.round(v * 100) / 100;
+      if (typeof v === "number") summary[k] = Math.round((v + Number.EPSILON) * 100) / 100;
     }
 
     return {

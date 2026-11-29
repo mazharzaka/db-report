@@ -69,16 +69,19 @@ export function SectorDashboard({ sector }: SectorDashboardProps) {
     (dash.records || []).forEach((r) => {
       const cash = Number(r.cash) || 0;
       const visa = Number(r.visa) || 0;
+      const cobone = Number((r as any).cobone) || 0;
       const cl = Number(r.creditLine ?? (r as any).cl) || 0;
+      const paymentSum = cash + visa + cobone + cl;
       const rowSum =
-        cash + visa + cl > 0 ? cash + visa + cl : Number((r as any).totalTicketRev ?? r.total) || 0;
+        Number((r as any).totalTicketRev ?? r.total) || paymentSum;
       rawTotal += rowSum;
     });
 
-    const net = rawTotal / 1.14;
-    const vat = rawTotal - net;
+    const roundedTotal = Math.round((rawTotal + Number.EPSILON) * 100) / 100;
+    const net = roundedTotal / 1.14;
+    const vat = roundedTotal - net;
 
-    return { total: rawTotal, net, retail: net, vat };
+    return { total: roundedTotal, net, retail: net, vat };
   }, [dash.records, dash.summary, sector.type]);
 
   // Memoized fallback for top items & duel from branch records when item-level POS data is absent
