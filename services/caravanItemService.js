@@ -832,7 +832,75 @@ export function readGateConfig() {
                     const branchFilter = phs.length > 0 ? `AND p.[Branch_Code] IN (${phs.join(', ')})` : '';
 
                     /* ---------- 1. Combined Single-Pass Query for Top & Slow Items ---------- */
-                    const itemsSql = `
+                    const isGatesSector = Number(sectorType) === 5;
+                    const itemsSql = isGatesSector
+                        ? `
+                WITH ParentMap AS (
+                    SELECT
+                        isub.[BranchCode],
+                        isub.[item_sub_code] AS [ChildCode],
+                        MIN(isub.[item_code]) AS [ParentCode],
+                        MIN(NULLIF(LTRIM(RTRIM(pi.[name_a])), N'')) AS [ParentName]
+                    FROM [dbo].[items_sub] isub WITH (NOLOCK)
+                    LEFT JOIN [dbo].[items] pi WITH (NOLOCK)
+                        ON pi.[BranchCode] = isub.[BranchCode] AND pi.[code] = isub.[item_code]
+                    WHERE isub.[BranchCode] IN (101, 102, 103, 104)
+                    GROUP BY isub.[BranchCode], isub.[item_sub_code]
+                ),
+                NormalizedItems AS (
+                    SELECT
+                        COALESCE(
+                            CAST(pm.[ParentCode] AS NVARCHAR(50)),
+                            LTRIM(RTRIM(
+                                REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(
+                                    ISNULL(p.[item_name], N''),
+                                    N'Entrance', N''), N'Theater', N''), N'Taftaf', N''),
+                                    N'رسم دخول', N''), N'رسم طافطف', N''), N'دخول', N''), N'مسرح', N'')
+                            ))
+                        ) AS [itemCode],
+                        COALESCE(
+                            pm.[ParentName],
+                            NULLIF(LTRIM(RTRIM(
+                                REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(
+                                    ISNULL(p.[item_name], N''),
+                                    N'Entrance', N''), N'Theater', N''), N'Taftaf', N''),
+                                    N'رسم دخول', N''), N'رسم طافطف', N''), N'دخول', N''), N'مسرح', N'')
+                            )), N''),
+                            CAST(p.[item_Code] AS NVARCHAR(50))
+                        ) AS [itemName],
+                        CASE WHEN ISNULL(p.[item_Sels_Tax_P], 0) = 14 THEN CAST(ISNULL(p.[Item_Qunt], 0) AS FLOAT) ELSE 0 END AS [unitQty],
+                        CAST(ISNULL(p.[Item_Qunt], 0) AS FLOAT) * CAST(ISNULL(p.[Item_Price], 0) AS FLOAT) * (1.0 + (CAST(ISNULL(p.[item_Sels_Tax_P], 0) AS FLOAT) / 100.0)) AS [grossVal]
+                    FROM [dbo].[POS_Sub_post] p WITH (NOLOCK)
+                    LEFT JOIN ParentMap pm ON pm.[BranchCode] = p.[Branch_Code] AND pm.[ChildCode] = p.[item_Code]
+                    WHERE p.[Doc_Date] >= CAST(@startDate AS DATE)
+                      AND p.[Doc_Date] < DATEADD(DAY, 1, CAST(@endDate AS DATE))
+                      ${branchFilter}
+                      AND (p.[Void_item] = 0 OR p.[Void_item] IS NULL)
+                      AND NOT (p.[Branch_Code] = 102 AND (p.[item_Code] = N'35' OR p.[item_name] LIKE N'%دفتر%' OR LOWER(p.[item_name]) LIKE '%booklet%'))
+                ),
+                AggregatedItems AS (
+                    SELECT
+                        MIN([itemCode]) AS [itemCode],
+                        [itemName],
+                        SUM([unitQty]) AS [TotalQuantity],
+                        ROUND(SUM([grossVal]), 2) AS [TotalRevenue]
+                    FROM NormalizedItems
+                    GROUP BY [itemName]
+                    HAVING SUM([unitQty]) > 0 OR SUM([grossVal]) > 0
+                )
+                SELECT * FROM (
+                    SELECT TOP 5 *, 'TOP' AS [bucket]
+                    FROM AggregatedItems
+                    ORDER BY [TotalQuantity] DESC, [TotalRevenue] DESC
+                ) t
+                UNION ALL
+                SELECT * FROM (
+                    SELECT TOP 5 *, 'SLOW' AS [bucket]
+                    FROM AggregatedItems
+                    ORDER BY [TotalQuantity] ASC, [TotalRevenue] ASC
+                ) s;
+            `
+                        : `
                 WITH AggregatedItems AS (
                     SELECT 
                         p.[Item_Code] AS [itemCode],
@@ -1138,7 +1206,75 @@ export function readGateConfig() {
                         break;
                 }
 
-                const sqlQuery = `
+                const isGatesSector = Number(sectorType) === 5;
+                const itemStatsCte = isGatesSector
+                    ? `
+            WITH ParentMap AS (
+                SELECT
+                    isub.[BranchCode],
+                    isub.[item_sub_code] AS [ChildCode],
+                    MIN(isub.[item_code]) AS [ParentCode],
+                    MIN(NULLIF(LTRIM(RTRIM(pi.[name_a])), N'')) AS [ParentName]
+                FROM [dbo].[items_sub] isub WITH (NOLOCK)
+                LEFT JOIN [dbo].[items] pi WITH (NOLOCK)
+                    ON pi.[BranchCode] = isub.[BranchCode] AND pi.[code] = isub.[item_code]
+                WHERE isub.[BranchCode] IN (101, 102, 103, 104)
+                GROUP BY isub.[BranchCode], isub.[item_sub_code]
+            ),
+            NormalizedBase AS (
+                SELECT
+                    COALESCE(CAST(pm.[ParentCode] AS NVARCHAR(50)), CAST(p.[item_Code] AS NVARCHAR(50))) AS [rawParentCode],
+                    COALESCE(
+                        pm.[ParentName],
+                        NULLIF(LTRIM(RTRIM(
+                            REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(
+                                ISNULL(p.[item_name], N''),
+                                N'Entrance', N''), N'Theater', N''), N'Taftaf', N''),
+                                N'رسم دخول', N''), N'رسم طافطف', N''), N'دخول', N''), N'مسرح', N'')
+                        )), N''),
+                        CAST(p.[item_Code] AS NVARCHAR(50))
+                    ) AS [itemName],
+                    p.[Doc_Date],
+                    CASE WHEN ISNULL(p.[item_Sels_Tax_P], 0) = 14 THEN CAST(ISNULL(p.[Item_Qunt], 0) AS FLOAT) ELSE 0 END AS [unitQty],
+                    CAST(ISNULL(p.[Item_Qunt], 0) AS FLOAT) * CAST(ISNULL(p.[Item_Price], 0) AS FLOAT) * (1.0 + (CAST(ISNULL(p.[item_Sels_Tax_P], 0) AS FLOAT) / 100.0)) AS [grossVal]
+                FROM [dbo].[POS_Sub_post] p WITH (NOLOCK)
+                LEFT JOIN ParentMap pm ON pm.[BranchCode] = p.[Branch_Code] AND pm.[ChildCode] = p.[item_Code]
+                WHERE ISNULL(p.[Void_item], 0) = 0
+                  ${branchInClause}
+                  AND NOT (p.[Branch_Code] = 102 AND (p.[item_Code] = N'35' OR p.[item_name] LIKE N'%دفتر%' OR LOWER(p.[item_name]) LIKE '%booklet%'))
+                  AND (
+                      (p.[Doc_Date] >= CAST(@currStart AS DATE) AND p.[Doc_Date] < DATEADD(DAY, 1, CAST(@currEnd AS DATE)))
+                      OR
+                      (p.[Doc_Date] >= CAST(@prevStart AS DATE) AND p.[Doc_Date] < DATEADD(DAY, 1, CAST(@prevEnd AS DATE)))
+                  )
+            ),
+            ItemStats AS (
+                SELECT
+                    MIN([rawParentCode]) AS [itemCode],
+                    [itemName],
+                    SUM(CASE WHEN [Doc_Date] >= CAST(@currStart AS DATE) AND [Doc_Date] < DATEADD(DAY, 1, CAST(@currEnd AS DATE)) THEN [unitQty] ELSE 0 END) AS [currQty],
+                    CAST(NULL AS FLOAT) AS [currMinPrice],
+                    CASE
+                        WHEN SUM(CASE WHEN [Doc_Date] >= CAST(@currStart AS DATE) AND [Doc_Date] < DATEADD(DAY, 1, CAST(@currEnd AS DATE)) THEN [unitQty] ELSE 0 END) > 0
+                        THEN ROUND(SUM(CASE WHEN [Doc_Date] >= CAST(@currStart AS DATE) AND [Doc_Date] < DATEADD(DAY, 1, CAST(@currEnd AS DATE)) THEN [grossVal] ELSE 0 END) / SUM(CASE WHEN [Doc_Date] >= CAST(@currStart AS DATE) AND [Doc_Date] < DATEADD(DAY, 1, CAST(@currEnd AS DATE)) THEN [unitQty] ELSE 0 END), 2)
+                        ELSE NULL
+                    END AS [currMaxPrice],
+                    ROUND(SUM(CASE WHEN [Doc_Date] >= CAST(@currStart AS DATE) AND [Doc_Date] < DATEADD(DAY, 1, CAST(@currEnd AS DATE)) THEN [grossVal] ELSE 0 END), 2) AS [rawCurrRev],
+                    SUM(CASE WHEN [Doc_Date] >= CAST(@prevStart AS DATE) AND [Doc_Date] < DATEADD(DAY, 1, CAST(@prevEnd AS DATE)) THEN [unitQty] ELSE 0 END) AS [prevQty],
+                    CAST(NULL AS FLOAT) AS [prevMinPrice],
+                    CASE
+                        WHEN SUM(CASE WHEN [Doc_Date] >= CAST(@prevStart AS DATE) AND [Doc_Date] < DATEADD(DAY, 1, CAST(@prevEnd AS DATE)) THEN [unitQty] ELSE 0 END) > 0
+                        THEN ROUND(SUM(CASE WHEN [Doc_Date] >= CAST(@prevStart AS DATE) AND [Doc_Date] < DATEADD(DAY, 1, CAST(@prevEnd AS DATE)) THEN [grossVal] ELSE 0 END) / SUM(CASE WHEN [Doc_Date] >= CAST(@prevStart AS DATE) AND [Doc_Date] < DATEADD(DAY, 1, CAST(@prevEnd AS DATE)) THEN [unitQty] ELSE 0 END), 2)
+                        ELSE NULL
+                    END AS [prevMaxPrice],
+                    ROUND(SUM(CASE WHEN [Doc_Date] >= CAST(@prevStart AS DATE) AND [Doc_Date] < DATEADD(DAY, 1, CAST(@prevEnd AS DATE)) THEN [grossVal] ELSE 0 END), 2) AS [rawPrevRev]
+                FROM NormalizedBase
+                ${trimmedSearch ? 'WHERE ([rawParentCode] LIKE @searchPattern OR [itemName] LIKE @searchPattern)' : ''}
+                GROUP BY [itemName]
+                HAVING SUM(CASE WHEN [Doc_Date] >= CAST(@currStart AS DATE) AND [Doc_Date] < DATEADD(DAY, 1, CAST(@currEnd AS DATE)) THEN [unitQty] ELSE 0 END) > 0
+                    OR SUM(CASE WHEN [Doc_Date] >= CAST(@prevStart AS DATE) AND [Doc_Date] < DATEADD(DAY, 1, CAST(@prevEnd AS DATE)) THEN [unitQty] ELSE 0 END) > 0
+            ),`
+                    : `
             WITH ItemStats AS (
                 SELECT 
                     p.[item_Code] AS [itemCode],
@@ -1167,7 +1303,8 @@ export function readGateConfig() {
                 GROUP BY p.[item_Code]
                 HAVING SUM(CASE WHEN p.[Doc_Date] >= CAST(@currStart AS DATE) AND p.[Doc_Date] < DATEADD(DAY, 1, CAST(@currEnd AS DATE)) THEN ISNULL(p.[Item_Qunt], 0) ELSE 0 END) > 0
                     OR SUM(CASE WHEN p.[Doc_Date] >= CAST(@prevStart AS DATE) AND p.[Doc_Date] < DATEADD(DAY, 1, CAST(@prevEnd AS DATE)) THEN ISNULL(p.[Item_Qunt], 0) ELSE 0 END) > 0
-            ),
+            ),`;
+                const sqlQuery = `${itemStatsCte}
             CumulativeStats AS (
                 SELECT 
                     [itemCode],

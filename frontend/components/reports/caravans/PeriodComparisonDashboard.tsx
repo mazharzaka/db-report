@@ -388,7 +388,7 @@ export function PeriodComparisonDashboard({
           <div className="mt-3 space-y-2 text-xs">
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-1.5 font-medium text-slate-700 dark:text-zinc-300">
-                <Banknote className="h-3.5 w-3.5 text-orange-600 dark:text-violet-300" />
+                <span className="text-[10px] font-black text-orange-600 dark:text-violet-300 select-none">ج.م</span>
                 النقدية (Cash)
               </span>
               <div className="flex items-center gap-2">

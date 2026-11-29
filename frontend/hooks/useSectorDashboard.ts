@@ -326,6 +326,7 @@ export function useSectorDashboard(sector: SectorConfig = DEFAULT_SECTOR) {
     try {
       const auth = localStorage.getItem('isAuthenticated');
       if (auth !== 'true') {
+        setIsAuthorized(false);
         router.replace('/login');
       } else {
         const user = localStorage.getItem('authUser') || 'admin';
@@ -333,11 +334,13 @@ export function useSectorDashboard(sector: SectorConfig = DEFAULT_SECTOR) {
         setIsAuthorized(true);
       }
     } catch {
+      setIsAuthorized(false);
       router.replace('/login');
     }
   }, [router]);
 
   const handleSignOut = useCallback(() => {
+    setIsAuthorized(false);
     try {
       localStorage.removeItem('isAuthenticated');
       localStorage.removeItem('authUser');

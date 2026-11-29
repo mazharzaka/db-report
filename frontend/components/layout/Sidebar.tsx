@@ -15,7 +15,7 @@ import {
   Menu,
   X,
   Layers,
-  ShieldCheck,
+  LogOut,
 } from 'lucide-react';
 import { SECTORS_LIST, SectorConfig, SECTOR_ICONS } from '@/config/sectorsConfig';
 
@@ -182,8 +182,8 @@ export function Sidebar() {
               >
                 <div
                   className={`flex ${isCollapsed ? 'h-full w-full' : 'h-9 w-9'} shrink-0 items-center justify-center rounded-lg transition-colors ${isActive
-                      ? isCollapsed ? 'bg-transparent text-inherit' : activeStyle.activeIcon
-                      : 'bg-slate-100 text-slate-500 group-hover:bg-slate-200/80 group-hover:text-slate-800 dark:bg-zinc-800/80 dark:text-zinc-400 dark:group-hover:bg-zinc-800 dark:group-hover:text-zinc-200'
+                    ? isCollapsed ? 'bg-transparent text-inherit' : activeStyle.activeIcon
+                    : 'bg-slate-100 text-slate-500 group-hover:bg-slate-200/80 group-hover:text-slate-800 dark:bg-zinc-800/80 dark:text-zinc-400 dark:group-hover:bg-zinc-800 dark:group-hover:text-zinc-200'
                     }`}
                 >
                   <Icon className="h-5 w-5" />
@@ -194,8 +194,8 @@ export function Sidebar() {
                     <span className="truncate text-sm font-bold">{sector.label}</span>
                     <span
                       className={`font-mono text-[10px] font-semibold rounded-md px-1.5 py-0.5 tracking-tight ${isActive
-                          ? activeStyle.activeBadge
-                          : 'bg-slate-100 text-slate-500 dark:bg-zinc-800/80 dark:text-zinc-400'
+                        ? activeStyle.activeBadge
+                        : 'bg-slate-100 text-slate-500 dark:bg-zinc-800/80 dark:text-zinc-400'
                         }`}
                     >
                       {sector.badge}
@@ -207,21 +207,32 @@ export function Sidebar() {
           })}
         </nav>
 
-        {/* Footer Info */}
-        <div className="border-t border-slate-200/80 p-4 dark:border-zinc-800/80">
-          {!isCollapsed ? (
-            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-zinc-400">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-emerald-500" />
-                <span className="font-semibold text-slate-700 dark:text-zinc-300">نظام التدقيق اللحظي</span>
-              </div>
-              <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
-                100% قروش
-              </span>
-            </div>
-          ) : (
-            <div className="flex justify-center" title="نظام التدقيق اللحظي المعتمد">
-              <ShieldCheck className="h-5 w-5 text-emerald-500" />
+        {/* Footer Info & Logout */}
+        <div className="border-t border-slate-200/80 px-3 py-3 dark:border-zinc-800/80 space-y-2">
+          <button
+            type="button"
+            onClick={() => {
+              try {
+                localStorage.removeItem('isAuthenticated');
+                localStorage.removeItem('authUser');
+                localStorage.removeItem('authRole');
+                localStorage.removeItem('authTime');
+              } catch {
+                // ignore
+              }
+              window.location.replace('/login');
+            }}
+            title="تسجيل خروج"
+            className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/30 ${
+              isCollapsed ? 'justify-center' : 'justify-between'
+            }`}
+          >
+            {!isCollapsed && <span>تسجيل خروج</span>}
+            <LogOut className="h-4 w-4 shrink-0" />
+          </button>
+          {!isCollapsed && (
+            <div className="text-[11px] font-medium text-slate-400 dark:text-zinc-500 text-center">
+              منظومة تقارير دريم بارك
             </div>
           )}
         </div>

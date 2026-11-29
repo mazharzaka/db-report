@@ -6,7 +6,6 @@ import {
   BarChart3,
   ChevronLeft,
   ChevronDown,
-  Banknote,
   Receipt,
   Percent,
   FileSpreadsheet,
@@ -29,6 +28,10 @@ import {
 } from "@/components/reports/caravans/OperationalWidgets";
 import { VisitorOutletPerformanceRow } from "@/components/reports/caravans/VisitorOutletPerformanceRow";
 import { BranchComparisonChart } from "@/components/reports/caravans/BranchComparisonChart";
+import {
+  GateCategoryComparisonChart,
+  type GateCategoryMetric,
+} from "@/components/reports/caravans/GateCategoryComparisonChart";
 import { PeriodComparisonDashboard } from "@/components/reports/caravans/PeriodComparisonDashboard";
 import { SplashScreen } from "@/components/reports/caravans/SplashScreen";
 import { PrintConfigModal } from "@/components/reports/caravans/PrintConfigModal";
@@ -55,6 +58,20 @@ export function SectorDashboard({ sector }: SectorDashboardProps) {
   >("all");
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [isGateAdjustmentsOpen, setIsGateAdjustmentsOpen] = React.useState(false);
+  const [gateCategoryMetric, setGateCategoryMetric] =
+    React.useState<GateCategoryMetric>("revenue");
+
+  const totalVisitors = React.useMemo(() => {
+    if (sector.type === 5) {
+      const sumTickets = Number((dash.summary as any)?.totalTicketSold);
+      if (Number.isFinite(sumTickets) && sumTickets > 0) return sumTickets;
+      return (dash.records || []).reduce(
+        (acc, r) => acc + (Number((r as any).totalTicketSold ?? r.cover) || 0),
+        0,
+      );
+    }
+    return Number(dash.guests) || 0;
+  }, [sector.type, dash.summary, dash.records, dash.guests]);
 
   // Dynamic calculations for the 3 Core KPI Cards based on currently displayed rows
   const financialTotals = React.useMemo(() => {
@@ -488,7 +505,9 @@ export function SectorDashboard({ sector }: SectorDashboardProps) {
                   <div
                     className={`flex h-11 w-11 items-center justify-center rounded-xl shadow-2xs ${sector.theme.iconBox}`}
                   >
-                    <Banknote className="h-5 w-5" />
+                    <span className="text-sm font-black tracking-tight select-none" aria-hidden="true">
+                      ج.م
+                    </span>
                   </div>
                 </div>
 
@@ -527,11 +546,11 @@ export function SectorDashboard({ sector }: SectorDashboardProps) {
                       الصافي (Net Sales)
                     </span>
                     <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
-                      Retail (Total / 1.14)
+                      {sector.type === 5 ? "Total - Actual VAT (14% & 5%)" : "Retail (Total / 1.14)"}
                     </p>
                   </div>
                   <div className="flex h-11 w-11 items-center justify-center rounded-xl shadow-2xs bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400">
-                    <Receipt className="h-5 w-5" />
+                    <Scale className="h-5 w-5" />
                   </div>
                 </div>
 
@@ -552,16 +571,20 @@ export function SectorDashboard({ sector }: SectorDashboardProps) {
 
                 <div className="mt-3 flex items-center justify-between border-t pt-2.5 text-xs text-slate-500 dark:text-zinc-400 border-emerald-100/80 dark:border-emerald-900/30">
                   <span>صافي الدخل التشغيلي للمبيعات</span>
-                  <span className="font-mono tabular-nums">87.7%</span>
+                  <span className="font-mono tabular-nums">
+                    {sector.type === 5
+                      ? `${financialTotals.total > 0 ? ((financialTotals.retail / financialTotals.total) * 100).toFixed(1) : "0.0"}%`
+                      : "87.7%"}
+                  </span>
                 </div>
               </div>
 
-              {/* Card 3: VAT 14% (ضريبة القيمة المضافة) */}
+              {/* Card 3: VAT (ضريبة القيمة المضافة) */}
               <div className="flex flex-col justify-between rounded-xl p-5 shadow-sm backdrop-blur-md transition border-t-2 border border-amber-200/80 bg-amber-50/50 ring-1 ring-amber-500/10 hover:border-amber-300 dark:border-amber-900/40 dark:bg-amber-950/20 dark:ring-amber-400/10 border-t-amber-500 dark:border-t-amber-400">
                 <div className="flex items-start justify-between">
                   <div>
                     <span className="text-sm font-bold text-slate-800 dark:text-zinc-100">
-                      ضريبة القيمة المضافة (VAT 14%)
+                      {sector.type === 5 ? "ضريبة القيمة المضافة (14% & 5%)" : "ضريبة القيمة المضافة (VAT 14%)"}
                     </span>
                     <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
                       Total - Net
@@ -583,16 +606,35 @@ export function SectorDashboard({ sector }: SectorDashboardProps) {
                     />
                   </div>
                   <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold bg-amber-100/80 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
-                    14% مستحقة
+                    {sector.type === 5 ? "ضريبة مستحقة" : "14% مستحقة"}
                   </span>
                 </div>
 
                 <div className="mt-3 flex items-center justify-between border-t pt-2.5 text-xs text-slate-500 dark:text-zinc-400 border-amber-100/80 dark:border-amber-900/30">
                   <span>الضريبة المحصلة للإقرار المالي</span>
-                  <span className="font-mono tabular-nums">14%</span>
+                  <span className="font-mono tabular-nums">{sector.type === 5 ? "14% / 5%" : "14%"}</span>
                 </div>
               </div>
             </div>
+
+            {/* --------------------------------------------------------------------- */}
+            {/* UPPER FOLD: VISITOR SPENDING BEHAVIOR (Promoted for Gates)            */}
+            {/* --------------------------------------------------------------------- */}
+            {sector.type === 5 && (
+              <div className="break-inside-avoid">
+                <VisitorOutletPerformanceRow
+                  totalRevenue={financialTotals.total}
+                  records={dash.records}
+                  guests={totalVisitors}
+                  spendPerGuest={
+                    totalVisitors > 0 ? financialTotals.total / totalVisitors : dash.spendPerGuest
+                  }
+                  summary={dash.summary}
+                  loading={dash.loading}
+                  sectorType={sector.type}
+                />
+              </div>
+            )}
 
             {/* --------------------------------------------------------------------- */}
             {/* DAILY REVENUE MATRIX (Excel-Like Dynamic Pivot)                       */}
@@ -632,34 +674,64 @@ export function SectorDashboard({ sector }: SectorDashboardProps) {
                         ? "col-span-full lg:col-span-12"
                         : "col-span-12 lg:col-span-6"
                     }
-                    title={`مقارنة أداء منافذ ${sector.label}`}
+                    title={
+                      sector.type === 5
+                        ? "مقارنة فئات التذاكر والعروض"
+                        : `مقارنة أداء منافذ ${sector.label}`
+                    }
                     subtitle={
-                      isSingleDay
-                        ? `جميع منافذ القطاع (${dash.comparisonStats.length} منفذ) مرتبة حسب ${dash.barMetric === "revenue"
-                          ? "الإجمالي الشامل"
-                          : "عدد العمليات"
-                        }`
-                        : `أعلى ${Math.min(
-                          dash.comparisonStats.length,
-                          10,
-                        )} منافذ مرتبة حسب ${dash.barMetric === "revenue"
-                          ? "الإجمالي الشامل"
-                          : "عدد العمليات"
-                        }`
+                      sector.type === 5
+                        ? `توزيع فئات التذاكر حسب ${
+                            gateCategoryMetric === "revenue"
+                              ? "الإيراد (ج.م)"
+                              : gateCategoryMetric === "tickets"
+                                ? "عدد التذاكر"
+                                : "متوسط سعر التذكرة"
+                          }`
+                        : isSingleDay
+                          ? `جميع منافذ القطاع (${dash.comparisonStats.length} منفذ) مرتبة حسب ${dash.barMetric === "revenue"
+                            ? "الإجمالي الشامل"
+                            : "عدد العمليات"
+                          }`
+                          : `أعلى ${Math.min(
+                            dash.comparisonStats.length,
+                            10,
+                          )} منافذ مرتبة حسب ${dash.barMetric === "revenue"
+                            ? "الإجمالي الشامل"
+                            : "عدد العمليات"
+                          }`
                     }
                     action={
-                      <Segmented
-                        options={[
-                          { id: "revenue", label: "الإجمالي الشامل" },
-                          { id: "orders", label: "عدد الشيكات" },
-                        ]}
-                        value={dash.barMetric}
-                        onChange={dash.setBarMetric}
-                      />
+                      sector.type === 5 ? (
+                        <Segmented
+                          options={[
+                            { id: "revenue", label: "الإيراد (ج.م)" },
+                            { id: "tickets", label: "عدد التذاكر" },
+                            { id: "avgPrice", label: "متوسط السعر" },
+                          ]}
+                          value={gateCategoryMetric}
+                          onChange={setGateCategoryMetric}
+                        />
+                      ) : (
+                        <Segmented
+                          options={[
+                            { id: "revenue", label: "الإجمالي الشامل" },
+                            { id: "orders", label: "عدد الشيكات" },
+                          ]}
+                          value={dash.barMetric}
+                          onChange={dash.setBarMetric}
+                        />
+                      )
                     }
                   >
                     <div className="h-[360px]" dir="ltr">
-                      {dash.comparisonStats.length > 0 ? (
+                      {sector.type === 5 ? (
+                        <GateCategoryComparisonChart
+                          summary={dash.summary}
+                          records={dash.records}
+                          metric={gateCategoryMetric}
+                        />
+                      ) : dash.comparisonStats.length > 0 ? (
                         <BranchComparisonChart
                           stats={dash.comparisonStats}
                           metric={dash.barMetric}
@@ -737,7 +809,7 @@ export function SectorDashboard({ sector }: SectorDashboardProps) {
                       تحليلات تشغيلية متقدمة
                     </span>
                     <p className="text-xs font-normal text-slate-500 dark:text-zinc-400 mt-0.5">
-                      مؤشرات حجم النشاط، كفاءة تشغيل المنافذ، والأداء التفصيلي
+                      مؤشرات حجم النشاط، أداء الأصناف، والمقارنات التفصيلية
                     </p>
                   </div>
                 </div>
@@ -768,18 +840,20 @@ export function SectorDashboard({ sector }: SectorDashboardProps) {
                     </Suspense>
                   </div>
 
-                  {/* 2. Spend Behavior & Operational Efficiency (سلوك الإنفاق وكفاءة التشغيل) */}
-                  <div className="break-inside-avoid">
-                    <VisitorOutletPerformanceRow
-                      totalRevenue={dash.summary?.totalSales ?? 0}
-                      records={dash.records}
-                      guests={dash.guests}
-                      spendPerGuest={dash.spendPerGuest}
-                      summary={dash.summary}
-                      loading={dash.loading}
-                      sectorType={sector.type}
-                    />
-                  </div>
+                  {/* 2. Spend Behavior & Operational Efficiency (Non-Gates; Gates is promoted above) */}
+                  {sector.type !== 5 && (
+                    <div className="break-inside-avoid">
+                      <VisitorOutletPerformanceRow
+                        totalRevenue={dash.summary?.totalSales ?? 0}
+                        records={dash.records}
+                        guests={dash.guests}
+                        spendPerGuest={dash.spendPerGuest}
+                        summary={dash.summary}
+                        loading={dash.loading}
+                        sectorType={sector.type}
+                      />
+                    </div>
+                  )}
 
                   {dash.itemsError && (
                     <div

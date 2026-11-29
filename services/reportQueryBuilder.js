@@ -252,7 +252,7 @@ export function executeGatesQueries(pool, { sDate, endDateNextDay, gateBranchCod
 
   return Promise.all([
     itemReq.query(`
-      SELECT CONVERT(VARCHAR(10), s.[Doc_Date], 120) AS [Doc_Date], s.[Branch_Code], s.[item_name],
+      SELECT CONVERT(VARCHAR(10), s.[Doc_Date], 120) AS [Doc_Date], s.[Branch_Code], s.[item_Code], s.[item_name],
         ISNULL(s.[item_Sels_Tax_P], 0) AS [item_Sels_Tax_P],
         SUM(CAST(ISNULL(s.[Item_Qunt], 0) AS DECIMAL(18, 4))) AS [Item_Qunt],
         CAST(SUM(ISNULL(s.[Item_Qunt], 0) * ISNULL(s.[Item_Price], 0) * (1.0 + ISNULL(s.[item_Sels_Tax_P], 0) / 100.0)) AS DECIMAL(38, 10)) AS [GrossAmount],
@@ -260,7 +260,7 @@ export function executeGatesQueries(pool, { sDate, endDateNextDay, gateBranchCod
       FROM [dbo].[POS_Sub_post] s WITH (NOLOCK)
       WHERE s.[Branch_Code] IN (${itemPh}) AND s.[Doc_Date] >= @startDate AND s.[Doc_Date] < @endDateNextDay
         AND (s.[Void_item] = 0 OR s.[Void_item] IS NULL)
-      GROUP BY CONVERT(VARCHAR(10), s.[Doc_Date], 120), s.[Branch_Code], s.[item_name], ISNULL(s.[item_Sels_Tax_P], 0)
+      GROUP BY CONVERT(VARCHAR(10), s.[Doc_Date], 120), s.[Branch_Code], s.[item_Code], s.[item_name], ISNULL(s.[item_Sels_Tax_P], 0)
       OPTION (LOOP JOIN, RECOMPILE);
     `),
     posReq.query(`

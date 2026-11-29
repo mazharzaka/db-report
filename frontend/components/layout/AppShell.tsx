@@ -1,7 +1,7 @@
 'use client';
 
-import React from 'react';
-import { usePathname } from 'next/navigation';
+import React, { useEffect, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import { Sidebar } from './Sidebar';
 
 interface AppShellProps {
@@ -10,10 +10,50 @@ interface AppShellProps {
 
 export function AppShell({ children }: AppShellProps) {
   const pathname = usePathname();
-  const isLoginPage = pathname === '/login';
+  const router = useRouter();
+  const isLoginPage = pathname === '/login' || Boolean(pathname?.startsWith('/login/'));
+  const [authStatus, setAuthStatus] = useState<'checking' | 'authed' | 'unauthed'>('checking');
+
+  useEffect(() => {
+    if (isLoginPage) {
+      setAuthStatus('unauthed');
+      return;
+    }
+    try {
+      const isAuth = localStorage.getItem('isAuthenticated') === 'true';
+      if (!isAuth) {
+        setAuthStatus('unauthed');
+        router.replace('/login');
+      } else {
+        setAuthStatus('authed');
+      }
+    } catch {
+      setAuthStatus('unauthed');
+      router.replace('/login');
+    }
+  }, [isLoginPage, pathname, router]);
 
   if (isLoginPage) {
     return <>{children}</>;
+  }
+
+  if (authStatus !== 'authed') {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-[#09090b]">
+        <div className="flex flex-col items-center gap-3">
+          <img
+            src="/dreampark-logo.png"
+            alt="Dream Park"
+            className="h-10 w-auto object-contain animate-pulse"
+          />
+          <span className="text-xs font-semibold text-slate-500 dark:text-zinc-400">
+            {authStatus === 'unauthed'
+              ? 'جاري التحويل لصفحة تسجيل الدخول...'
+              : 'جاري التحقق من الجلسة...'}
+          </span>
+        </div>
+      </div>
+    );
   }
 
   return (

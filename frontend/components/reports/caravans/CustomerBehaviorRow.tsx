@@ -153,8 +153,8 @@ export function CustomerBehaviorRow({
                 توزيع قنوات السداد المحصلة نقدياً وعبر نقاط البيع الإلكترونية (POS)
               </p>
             </div>
-            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-600 dark:bg-zinc-800 dark:text-zinc-300 font-mono tabular-nums">
-              مطابقة 100%
+            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-600 dark:bg-zinc-800 dark:text-zinc-300">
+              قنوات التحصيل
             </span>
           </div>
 
@@ -197,7 +197,7 @@ export function CustomerBehaviorRow({
                   <span className="text-xs font-bold text-slate-700 dark:text-zinc-300">
                     النقدية (Cash)
                   </span>
-                  <Banknote className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                  <span className="text-[11px] font-black text-emerald-600 dark:text-emerald-400 select-none">ج.م</span>
                 </div>
                 <div className="mt-2 text-xl font-extrabold text-zinc-900 dark:text-white font-mono tabular-nums">
                   <Money value={totalCash} symbolClassName="text-xs opacity-60 font-normal mr-1 select-none" />

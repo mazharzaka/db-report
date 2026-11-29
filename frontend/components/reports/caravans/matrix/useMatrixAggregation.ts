@@ -932,6 +932,7 @@ export function useMatrixAggregation({
     let entranceGrossScaled = 0, theaterGrossScaled = 0, taftafGrossScaled = 0;
     let totalVatScaled = 0, netRevenueScaled = 0;
     let stdEntranceGrossScaled = 0, stdTheaterGrossScaled = 0, stdTaftafGrossScaled = 0;
+    let stdTotalVatScaled = 0, stdNetRevenueScaled = 0;
     let silverSold = 0, goldenSold = 0, silverComboSold = 0, familySold = 0;
     let smSold = 0, smFree = 0, promoSold = 0, bgVouchers = 0;
     let totalTicketSold = 0, totalFree = 0;
@@ -967,6 +968,8 @@ export function useMatrixAggregation({
       stdEntranceGrossScaled += Math.round((Number(r.stdEntranceGross) || 0) * 10000);
       stdTheaterGrossScaled += Math.round((Number(r.stdTheaterGross) || 0) * 10000);
       stdTaftafGrossScaled += Math.round((Number(r.stdTaftafGross) || 0) * 10000);
+      stdTotalVatScaled += Math.round((Number(r.stdTotalVat) || 0) * 10000);
+      stdNetRevenueScaled += Math.round((Number(r.stdNetRevenue) || 0) * 10000);
     });
 
     const r2 = (scaled: number) => Math.round(((scaled / 10000) + Number.EPSILON) * 100) / 100;
@@ -985,6 +988,7 @@ export function useMatrixAggregation({
       entranceGross: r2(entranceGrossScaled), theaterGross: r2(theaterGrossScaled), taftafGross: r2(taftafGrossScaled),
       totalVat: r2(totalVatScaled), netRevenue: r2(netRevenueScaled),
       stdEntranceGross: r2(stdEntranceGrossScaled), stdTheaterGross: r2(stdTheaterGrossScaled), stdTaftafGross: r2(stdTaftafGrossScaled),
+      stdTotalVat: r2(stdTotalVatScaled), stdNetRevenue: r2(stdNetRevenueScaled),
     };
   }, [matrixRows, sectorType]);
 

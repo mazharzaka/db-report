@@ -706,6 +706,8 @@ export async function exportMatrixToExcel({
       { key: 'stdEnt', width: 14 },
       { key: 'stdThr', width: 14 },
       { key: 'stdTaf', width: 14 },
+      { key: 'stdVat', width: 14 },
+      { key: 'stdNet', width: 16 },
     ];
     worksheet.columns = gateCols;
     const totalGateColsCount = gateCols.length;
@@ -795,10 +797,10 @@ export async function exportMatrixToExcel({
     });
     currCol += 5;
 
-    worksheet.mergeCells(3, currCol, 3, currCol + 2);
+    worksheet.mergeCells(3, currCol, 3, currCol + 4);
     worksheet.getCell(3, currCol).value = 'المعيار المحاسبي (Standard Split)';
-    styleRange(worksheet, 3, currCol, 3, currCol + 2, { font: headerFontNormal, fill: headerFillPattern, alignment: centerMiddleAlign, border: thinBorder });
-    ['دخول 53.33%', 'ملاهي 26.67%', 'طفطف 20.00%'].forEach((st, idx) => {
+    styleRange(worksheet, 3, currCol, 3, currCol + 4, { font: headerFontNormal, fill: headerFillPattern, alignment: centerMiddleAlign, border: thinBorder });
+    ['دخول 53.33%', 'ملاهي 26.67%', 'طفطف 20.00%', 'الضريبة المعيارية', 'الصافي المعياري'].forEach((st, idx) => {
       worksheet.getCell(4, currCol + idx).value = st;
       styleRange(worksheet, 4, currCol + idx, 4, currCol + idx, { font: headerFontSub, fill: headerFillPattern, alignment: centerMiddleAlign, border: thinBorder });
     });
@@ -819,7 +821,7 @@ export async function exportMatrixToExcel({
         r.grr || 0,
         r.cash || 0, r.visa || 0, r.cl || 0,
         r.entranceGross || 0, r.theaterGross || 0, r.taftafGross || 0, r.totalVat || 0, r.netRevenue || 0,
-        r.stdEntranceGross || 0, r.stdTheaterGross || 0, r.stdTaftafGross || 0
+        r.stdEntranceGross || 0, r.stdTheaterGross || 0, r.stdTaftafGross || 0, r.stdTotalVat || 0, r.stdNetRevenue || 0
       ];
       const row = worksheet.addRow(rowData);
       row.height = 24;
@@ -863,7 +865,7 @@ export async function exportMatrixToExcel({
       gateTotals?.grr || 0,
       gateTotals?.cash || 0, gateTotals?.visa || 0, gateTotals?.cl || 0,
       gateTotals?.entranceGross || 0, gateTotals?.theaterGross || 0, gateTotals?.taftafGross || 0, gateTotals?.totalVat || 0, gateTotals?.netRevenue || 0,
-      gateTotals?.stdEntranceGross || 0, gateTotals?.stdTheaterGross || 0, gateTotals?.stdTaftafGross || 0
+      gateTotals?.stdEntranceGross || 0, gateTotals?.stdTheaterGross || 0, gateTotals?.stdTaftafGross || 0, gateTotals?.stdTotalVat || 0, gateTotals?.stdNetRevenue || 0
     ];
     const totalRow = worksheet.addRow(footerVals);
     totalRow.height = 32;
