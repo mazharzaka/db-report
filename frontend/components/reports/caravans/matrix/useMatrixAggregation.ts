@@ -706,12 +706,53 @@ export function useMatrixAggregation({
     grandCost,
   } = useMemo(() => {
     if (sectorType === 5) {
-      const sortedRows = [...(rows as any[])].sort((a, b) => {
-        const dateA = a.date || a.period || '';
-        const dateB = b.date || b.period || '';
-        const cmp = dateA.localeCompare(dateB);
-        return sortOrder === 'asc' ? cmp : -cmp;
-      });
+      const GATE_BLENDED_VAT_RATE =
+        (0.515 * 0.14) / 1.14 + (0.285 * 0.05) / 1.05;
+      const r2 = (val: number) => Math.round((val + Number.EPSILON) * 100) / 100;
+      const applyGateCalcMode = (
+        grossAmount: number,
+        vatRatio: number,
+        mode: CalcMode
+      ) => {
+        const gross = r2(Number(grossAmount) || 0);
+        if (mode === 'vat') return r2(gross * vatRatio);
+        if (mode === 'net') return r2(gross - r2(gross * vatRatio));
+        return gross;
+      };
+
+      const sortedRows = [...(rows as any[])]
+        .sort((a, b) => {
+          const dateA = a.date || a.period || '';
+          const dateB = b.date || b.period || '';
+          const cmp = dateA.localeCompare(dateB);
+          return sortOrder === 'asc' ? cmp : -cmp;
+        })
+        .map((r) => {
+          if (calcMode !== 'net' && calcMode !== 'vat') return r;
+
+          const rowGross = Number(r.totalTicketRev) || 0;
+          const rowVat = Number(r.totalVat);
+          const vatRatio =
+            rowGross > 0 && Number.isFinite(rowVat) && rowVat >= 0
+              ? rowVat / rowGross
+              : GATE_BLENDED_VAT_RATE;
+
+          return {
+            ...r,
+            silverRev: applyGateCalcMode(r.silverRev, vatRatio, calcMode),
+            goldenRev: applyGateCalcMode(r.goldenRev, vatRatio, calcMode),
+            silverComboRev: applyGateCalcMode(r.silverComboRev, vatRatio, calcMode),
+            familyRev: applyGateCalcMode(r.familyRev, vatRatio, calcMode),
+            smRev: applyGateCalcMode(r.smRev, vatRatio, calcMode),
+            promoRev: applyGateCalcMode(r.promoRev, vatRatio, calcMode),
+            bgRev: applyGateCalcMode(r.bgRev, vatRatio, calcMode),
+            totalTicketRev: applyGateCalcMode(r.totalTicketRev, vatRatio, calcMode),
+            grr: applyGateCalcMode(r.grr, vatRatio, calcMode),
+            cash: applyGateCalcMode(r.cash, vatRatio, calcMode),
+            visa: applyGateCalcMode(r.visa, vatRatio, calcMode),
+            cl: applyGateCalcMode(r.cl, vatRatio, calcMode),
+          };
+        });
 
       let rawOverallTotalScaled = 0;
       let rawOverallNetScaled = 0;
@@ -736,7 +777,6 @@ export function useMatrixAggregation({
       const rawOverallVisa = rawOverallVisaScaled / 10000;
       const rawOverallCoupons = rawOverallCouponsScaled / 10000;
 
-      const r2 = (val: number) => Math.round((val + Number.EPSILON) * 100) / 100;
       const selectedGrandTotal =
         calcMode === 'net'
           ? rawOverallNet

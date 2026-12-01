@@ -66,6 +66,11 @@ export function Sidebar() {
     setMobileOpen(false);
   }, [pathname]);
 
+  const isLoginPage = pathname === '/login' || Boolean(pathname?.startsWith('/login/'));
+  if (isLoginPage) {
+    return null;
+  }
+
   // Determine active sector with safe trailing slash normalization
   const normalize = (path: string) => path.replace(/\/+$/, '') || '/';
 
@@ -223,9 +228,9 @@ export function Sidebar() {
               window.location.replace('/login');
             }}
             title="تسجيل خروج"
-            className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/30 ${
-              isCollapsed ? 'justify-center' : 'justify-between'
-            }`}
+            aria-label="تسجيل خروج"
+            className={`flex items-center rounded-xl border border-rose-200/70 bg-rose-50/50 text-xs font-bold text-rose-600 transition hover:bg-rose-100/80 active:scale-95 dark:border-rose-500/20 dark:bg-rose-950/20 dark:text-rose-400 dark:hover:bg-rose-950/40 ${isCollapsed ? 'mx-auto h-11 w-11 justify-center' : 'w-full justify-between px-3.5 py-2.5'
+              }`}
           >
             {!isCollapsed && <span>تسجيل خروج</span>}
             <LogOut className="h-4 w-4 shrink-0" />

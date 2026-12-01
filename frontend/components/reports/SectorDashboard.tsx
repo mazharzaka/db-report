@@ -75,11 +75,26 @@ export function SectorDashboard({ sector }: SectorDashboardProps) {
 
   // Dynamic calculations for the 3 Core KPI Cards based on currently displayed rows
   const financialTotals = React.useMemo(() => {
-    if (sector.type === 5 && dash.summary) {
-      const sum = dash.summary as any;
-      const total = Number(sum.totalTicketRev ?? sum.totalSales) || 0;
-      const net = Number(sum.netRevenue) || (total / 1.14);
-      const vat = Number(sum.totalVat) || (total - net);
+    if (sector.type === 5) {
+      if (dash.summary) {
+        const sum = dash.summary as any;
+        const total = Number(sum.totalTicketRev ?? sum.totalSales ?? 0) || 0;
+        const hasNet = sum.netRevenue !== undefined && sum.netRevenue !== null;
+        const hasVat = sum.totalVat !== undefined && sum.totalVat !== null;
+        const net = hasNet ? (Number(sum.netRevenue) || 0) : 0;
+        const vat = hasVat ? (Number(sum.totalVat) || 0) : 0;
+        return { total, net, retail: net, vat };
+      }
+
+      let total = 0;
+      let net = 0;
+      let vat = 0;
+      (dash.records || []).forEach((r) => {
+        const rec = r as any;
+        total += Number(rec.totalTicketRev ?? rec.total ?? 0) || 0;
+        net += Number(rec.netRevenue ?? 0) || 0;
+        vat += Number(rec.totalVat ?? rec.salesTax ?? 0) || 0;
+      });
       return { total, net, retail: net, vat };
     }
     let rawTotal = 0;

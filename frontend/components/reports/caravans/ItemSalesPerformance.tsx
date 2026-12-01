@@ -211,10 +211,9 @@ export function ItemSalesPerformance({
               معدل النمو الدوري الإجمالي
             </span>
             <span
-              className={`mt-1 block text-lg font-extrabold tabular-nums tracking-tight font-mono ${
-                summary.revenueGrowthPct != null && summary.revenueGrowthPct >= 0
-                  ? theme.accentText
-                  : summary.revenueGrowthPct != null
+              className={`mt-1 block text-lg font-extrabold tabular-nums tracking-tight font-mono ${summary.revenueGrowthPct != null && summary.revenueGrowthPct >= 0
+                ? theme.accentText
+                : summary.revenueGrowthPct != null
                   ? 'text-amber-600 dark:text-yellow-300'
                   : 'text-slate-400 dark:text-zinc-400'
                 }`}
@@ -229,7 +228,7 @@ export function ItemSalesPerformance({
 
         {/* Top-Line Executive Banner: ABC Revenue Concentration */}
         {summary.abcSummary && summary.abcSummary.categoryACount > 0 && (
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-700 dark:border-white/5/60 dark:bg-zinc-950 dark:text-zinc-300">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-700 dark:border-white/10 dark:bg-zinc-950 dark:text-zinc-300">
             <div className="flex items-center gap-2.5">
               <span className={`flex h-2 w-2 rounded-full ${theme.progressBar} shrink-0`} />
               <span>
@@ -250,7 +249,7 @@ export function ItemSalesPerformance({
           <div className="flex flex-wrap items-center gap-1 p-1 rounded-full border border-slate-200 bg-slate-100 text-xs dark:border-white/5 dark:bg-zinc-950">
             <button
               onClick={() => { setAbcFilter('ALL'); setPage(1); }}
-              className={`rounded-lg px-3 py-1.5 font-semibold transition ${abcFilter === 'ALL'
+              className={`rounded-full px-3 py-1.5 font-semibold transition ${abcFilter === 'ALL'
                 ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
                 : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-slate-200'
                 }`}
@@ -259,7 +258,7 @@ export function ItemSalesPerformance({
             </button>
             <button
               onClick={() => { setAbcFilter('A'); setPage(1); }}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold transition ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-semibold transition ${
                 abcFilter === 'A'
                   ? `${theme.btnPrimary} text-white shadow-sm`
                   : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-slate-200'
@@ -270,7 +269,7 @@ export function ItemSalesPerformance({
             </button>
             <button
               onClick={() => { setAbcFilter('B'); setPage(1); }}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold transition ${abcFilter === 'B'
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-semibold transition ${abcFilter === 'B'
                 ? 'bg-blue-600 text-white shadow-sm dark:bg-white dark:text-black'
                 : 'text-slate-600 hover:text-blue-600 dark:text-zinc-400 dark:hover:text-amber-300'
                 }`}
@@ -280,7 +279,7 @@ export function ItemSalesPerformance({
             </button>
             <button
               onClick={() => { setAbcFilter('C'); setPage(1); }}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold transition ${abcFilter === 'C'
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-semibold transition ${abcFilter === 'C'
                 ? 'bg-slate-700 text-white shadow-sm dark:bg-slate-800 dark:text-slate-200 dark:border dark:border-white/5'
                 : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-300'
                 }`}
@@ -322,11 +321,10 @@ export function ItemSalesPerformance({
                       setLimit(size);
                       setPage(1);
                     }}
-                    className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
-                      limit === size
-                        ? `${theme.btnPrimary} text-white font-bold`
-                        : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-slate-200'
-                    }`}
+                    className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${limit === size
+                      ? `${theme.btnPrimary} text-white font-bold`
+                      : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-slate-200'
+                      }`}
                   >
                     {size}
                   </button>
@@ -450,9 +448,8 @@ export function ItemSalesPerformance({
                 return (
                   <tr
                     key={item.itemCode}
-                    className={`group transition-colors duration-150 ${theme.tableRowHover} ${
-                      isEven ? 'bg-white dark:bg-zinc-950/40' : 'bg-slate-50/50 dark:bg-zinc-950/70'
-                    }`}
+                    className={`group transition-colors duration-150 ${theme.tableRowHover} ${isEven ? 'bg-white dark:bg-zinc-950/40' : 'bg-slate-50/50 dark:bg-zinc-950/70'
+                      }`}
                   >
                     <td className="px-4 py-3.5 font-mono text-slate-600 dark:text-zinc-400 whitespace-nowrap">
                       <div className="flex items-center gap-1.5">
@@ -529,11 +526,10 @@ export function ItemSalesPerformance({
                     <td className="px-4 py-3.5 text-left tabular-nums whitespace-nowrap" dir="ltr">
                       {item.growthPct != null ? (
                         <span
-                          className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-xs font-semibold ${
-                            isPositive
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/20'
-                              : 'bg-amber-50 text-amber-700 border border-amber-200 dark:text-amber-300 dark:bg-amber-500/10 dark:border-amber-500/20'
-                          }`}
+                          className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-xs font-semibold ${isPositive
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/20'
+                            : 'bg-amber-50 text-amber-700 border border-amber-200 dark:text-amber-300 dark:bg-amber-500/10 dark:border-amber-500/20'
+                            }`}
                         >
                           {isPositive ? <ArrowUpRight className="h-3 w-3" /> : <ArrowDownRight className="h-3 w-3" />}
                           {Math.abs(item.growthPct).toFixed(1)}%
@@ -605,11 +601,10 @@ export function ItemSalesPerformance({
                 <button
                   key={pageNum}
                   onClick={() => setPage(pageNum)}
-                  className={`min-w-[28px] rounded-lg px-2 py-1 text-xs font-bold transition tabular-nums ${
-                    isActive
-                      ? `${theme.btnPrimary} text-white`
-                      : 'border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200 dark:border-white/5 dark:bg-slate-800 dark:text-zinc-300 dark:hover:bg-slate-700'
-                  }`}
+                  className={`min-w-[28px] rounded-lg px-2 py-1 text-xs font-bold transition tabular-nums ${isActive
+                    ? `${theme.btnPrimary} text-white`
+                    : 'border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200 dark:border-white/5 dark:bg-slate-800 dark:text-zinc-300 dark:hover:bg-slate-700'
+                    }`}
                 >
                   {pageNum}
                 </button>

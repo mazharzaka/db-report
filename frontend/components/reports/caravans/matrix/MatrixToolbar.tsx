@@ -195,7 +195,7 @@ export const MatrixToolbar = React.memo(function MatrixToolbar({
                   : 'text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200'
               }`}
             >
-              الضريبة (VAT 14%)
+              {sectorType === 5 ? 'الضريبة (VAT)' : 'الضريبة (VAT 14%)'}
             </button>
           </div>
         )}

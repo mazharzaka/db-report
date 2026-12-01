@@ -270,6 +270,9 @@ export async function fetchGatesReportData({
       for (const [k, v] of Object.entries(rec)) {
         if (typeof v === "number") rec[k] = Math.round(v * 10000) / 10000;
       }
+      // Guarantee exact Net + VAT === Gross after 4-decimal rounding
+      rec.netRevenue = Math.round((rec.totalTicketRev - rec.totalVat) * 10000) / 10000;
+      rec.stdNetRevenue = Math.round((rec.totalTicketRev - rec.stdTotalVat) * 10000) / 10000;
       records.push(rec);
     }
 
@@ -316,6 +319,9 @@ export async function fetchGatesReportData({
     for (const [k, v] of Object.entries(summary)) {
       if (typeof v === "number") summary[k] = Math.round((v + Number.EPSILON) * 100) / 100;
     }
+    // Guarantee exact Net + VAT === Gross after 2-decimal rounding
+    summary.netRevenue = Math.round((summary.totalTicketRev - summary.totalVat) * 100) / 100;
+    summary.stdNetRevenue = Math.round((summary.totalTicketRev - summary.stdTotalVat) * 100) / 100;
 
     return {
       executionTimeMs: Date.now() - startTime,

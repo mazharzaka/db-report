@@ -66,10 +66,10 @@ export function TopItemsWidget({
               role="tab"
               aria-selected={!isSlow}
               onClick={() => handleModeChange('best')}
-              className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              className={`flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs transition ${
                 !isSlow
-                  ? `${theme.btnPrimary} text-white shadow-sm font-medium`
-                  : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white font-bold rounded-full'
+                  ? `${theme.btnPrimary} text-white shadow-sm font-bold`
+                  : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white font-semibold'
               }`}
             >
               <span className={`h-1.5 w-1.5 rounded-full ${!isSlow ? 'bg-white' : 'bg-slate-400 dark:bg-slate-500'}`} />
@@ -79,10 +79,10 @@ export function TopItemsWidget({
               role="tab"
               aria-selected={isSlow}
               onClick={() => handleModeChange('slow')}
-              className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              className={`flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs transition ${
                 isSlow
-                  ? `${theme.btnPrimary} text-white shadow-sm font-medium`
-                  : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white font-bold rounded-full'
+                  ? `${theme.btnPrimary} text-white shadow-sm font-bold`
+                  : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white font-semibold'
               }`}
             >
               <span className={`h-1.5 w-1.5 rounded-full ${isSlow ? 'bg-amber-300 dark:bg-amber-400' : 'bg-slate-400 dark:bg-slate-500'}`} />
@@ -107,9 +107,9 @@ export function TopItemsWidget({
               role="tab"
               aria-selected={metric === o.id}
               onClick={() => onMetricChange(o.id)}
-              className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${metric === o.id
-                ? 'bg-white text-slate-900 shadow-sm dark:bg-white dark:text-black font-bold px-3 py-1 rounded-full'
-                : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white font-bold rounded-full px-3 py-1'
+              className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${metric === o.id
+                ? 'bg-white text-slate-900 shadow-sm dark:bg-white dark:text-black'
+                : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
                 }`}
             >
               {o.label}
@@ -246,12 +246,18 @@ function DuelColumn({
       </div>
       <div>
         <p className="text-[11px] text-slate-500 dark:text-zinc-400">{netRevLabel}</p>
-        <p className={`text-lg font-extrabold tabular-nums tracking-tight font-mono ${accent}`} dir="ltr" style={{ textAlign: 'right' }}>{fmtMoney(side.revenue)}</p>
+        <p className={`text-lg font-extrabold tabular-nums tracking-tight font-mono text-right ${accent}`} dir="ltr">{fmtMoney(side.revenue)}</p>
       </div>
-      <dl className="space-y-1.5 text-xs tabular-nums tracking-tight">
-        <div className="flex justify-between"><dt className="text-slate-500 dark:text-zinc-400">عدد العمليات / الشيكات</dt><dd className="font-semibold text-slate-700 dark:text-zinc-200 font-mono tabular-nums tracking-tight">{fmtInt(side.orders)}</dd></div>
-        <div className="flex justify-between"><dt className="text-slate-500 dark:text-zinc-400">متوسط المعاملة</dt><dd className="font-semibold text-slate-700 dark:text-zinc-200 font-mono tabular-nums tracking-tight" dir="ltr">{fmtMoney(side.avgTicket)}</dd></div>
-        <div className="flex justify-between gap-2">
+      <dl className="space-y-2 text-xs tabular-nums tracking-tight">
+        <div className="flex items-center justify-between gap-2">
+          <dt className="text-slate-500 dark:text-zinc-400">عدد العمليات / الشيكات</dt>
+          <dd className="font-semibold text-slate-700 dark:text-zinc-200 font-mono tabular-nums tracking-tight" dir="ltr">{fmtInt(side.orders)}</dd>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <dt className="text-slate-500 dark:text-zinc-400">متوسط المعاملة</dt>
+          <dd className="font-semibold text-slate-700 dark:text-zinc-200 font-mono tabular-nums tracking-tight" dir="ltr">{fmtMoney(side.avgTicket)}</dd>
+        </div>
+        <div className="flex items-center justify-between gap-2">
           <dt className="shrink-0 text-slate-500 dark:text-zinc-400">البند المميز</dt>
           <dd className="truncate font-semibold text-slate-700 dark:text-zinc-200">{side.signature?.itemName ?? '—'}</dd>
         </div>
@@ -340,8 +346,14 @@ export function DuelCard({
               <span className="text-slate-500 dark:text-zinc-400">{(Number(duel.b?.share) || 0).toFixed(1)}%</span>
             </div>
             <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-zinc-950" dir="ltr">
-              <div className={`h-full ${theme.progressBar} transition-all duration-500`} style={{ width: `${duel.a.share}%` }} />
-              <div className="h-full bg-slate-300 dark:bg-slate-600 transition-all duration-500" style={{ width: `${duel.b.share}%` }} />
+              <div
+                className={`h-full ${theme.progressBar} transition-all duration-500`}
+                style={{ width: `${Math.min(100, Math.max(0, Number(duel.a?.share) || 0))}%` }}
+              />
+              <div
+                className="h-full bg-slate-300 dark:bg-slate-600 transition-all duration-500"
+                style={{ width: `${Math.min(100, Math.max(0, Number(duel.b?.share) || 0))}%` }}
+              />
             </div>
             <p className="mt-1.5 text-center text-[11px] text-slate-500 dark:text-zinc-400">{copy.duelShareFootnote}</p>
           </div>
@@ -409,7 +421,7 @@ export function CaptureRateCard({
           <div className="mt-4 flex items-end justify-between">
             <div>
               <p className="text-sm font-bold text-slate-700 dark:text-zinc-300">متوسط إنفاق الزائر</p>
-              <p className="mt-1 text-3xl font-extrabold tabular-nums tracking-tight font-mono text-slate-900 dark:text-white" dir="ltr" style={{ textAlign: 'right' }}>
+              <p className="mt-1 text-3xl font-extrabold tabular-nums tracking-tight font-mono text-right text-slate-900 dark:text-white" dir="ltr">
                 {fmtMoney(avgSpend)}
               </p>
             </div>
@@ -424,13 +436,13 @@ export function CaptureRateCard({
           </div>
 
           <dl className="mt-4 space-y-2.5 border-t border-slate-100 pt-4 text-sm tabular-nums tracking-tight dark:border-white/5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <dt className="text-slate-500 dark:text-zinc-400">إجمالي الزوار</dt>
-              <dd className="font-semibold text-slate-900 dark:text-white font-mono tabular-nums tracking-tight">{fmtInt(guests)}</dd>
+              <dd className="font-semibold text-slate-900 dark:text-white font-mono tabular-nums tracking-tight" dir="ltr">{fmtInt(guests)}</dd>
             </div>
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <dt className="text-slate-500 dark:text-zinc-400">صافي إيراد المحلات</dt>
-              <dd className="font-semibold text-slate-900 dark:text-white" dir="ltr">{fmtMoney(caravanRevenue)}</dd>
+              <dd className="font-semibold text-slate-900 dark:text-white font-mono tabular-nums tracking-tight" dir="ltr">{fmtMoney(caravanRevenue)}</dd>
             </div>
           </dl>
 

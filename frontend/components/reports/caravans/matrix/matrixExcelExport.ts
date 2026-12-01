@@ -175,7 +175,10 @@ export async function exportMatrixToExcel({
     calcModeLabel = 'صافي المبيعات (قبل الضريبة)';
     modeWord = 'صافي';
   } else if (calcMode === 'vat') {
-    calcModeLabel = 'ضريبة القيمة المضافة (14%)';
+    calcModeLabel =
+      sectorType === 5
+        ? 'ضريبة القيمة المضافة (VAT)'
+        : 'ضريبة القيمة المضافة (14%)';
     modeWord = 'ضرائب';
   } else {
     calcModeLabel = 'إجمالي المبيعات (شامل الضريبة)';
