@@ -313,6 +313,7 @@ export function useMatrixAggregation({
       variance?: number;
     }): RestaurantBranchRow => {
       const baseExtras = {
+        isActive: Math.abs(b.total) > 0.0001,
         serviceCharge: b.serviceCharge ?? 0,
         salesTax: b.salesTax ?? 0,
         discount: b.discount ?? 0,

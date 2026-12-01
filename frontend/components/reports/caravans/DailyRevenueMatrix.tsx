@@ -186,7 +186,7 @@ export const DailyRevenueMatrix = React.memo(function DailyRevenueMatrix({
     1,
     Math.ceil(
       (isRestaurantDayMode ? totalRestaurantDays : matrixRows.length) /
-        rowsPerPage,
+      rowsPerPage,
     ),
   );
 
@@ -231,8 +231,8 @@ export const DailyRevenueMatrix = React.memo(function DailyRevenueMatrix({
     activeTotalRecords === 0
       ? 0
       : (currentPage - 1) *
-          (rowsPerPage >= 9999 ? activeTotalRecords : rowsPerPage) +
-        1;
+      (rowsPerPage >= 9999 ? activeTotalRecords : rowsPerPage) +
+      1;
   const endRecord =
     rowsPerPage >= 9999
       ? activeTotalRecords
@@ -584,14 +584,14 @@ export const DailyRevenueMatrix = React.memo(function DailyRevenueMatrix({
                 {(isRestaurantDayMode
                   ? totalRestaurantDays
                   : matrixRows.length) <= 60 && (
-                  <option value={9999}>
-                    الكل (
-                    {isRestaurantDayMode
-                      ? totalRestaurantDays
-                      : matrixRows.length}
-                    )
-                  </option>
-                )}
+                    <option value={9999}>
+                      الكل (
+                      {isRestaurantDayMode
+                        ? totalRestaurantDays
+                        : matrixRows.length}
+                      )
+                    </option>
+                  )}
               </select>
             </div>
           )}

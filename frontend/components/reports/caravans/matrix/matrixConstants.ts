@@ -56,6 +56,7 @@ export interface RestaurantBranchRow {
   branchCode: string;
   name: string;
   displayName: string;
+  isActive: boolean;
   food: number;
   beverage: number;
   other: number;

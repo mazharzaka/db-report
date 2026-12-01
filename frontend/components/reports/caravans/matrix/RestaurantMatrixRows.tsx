@@ -67,8 +67,21 @@ export const RestaurantMatrixRows = React.memo(function RestaurantMatrixRows({
             } hover:bg-rose-50/40 dark:hover:bg-rose-950/20`}
           >
             {/* 1. Name */}
-            <td className="sticky right-0 z-10 px-4 py-3.5 text-right font-sans text-[15px] font-bold text-slate-800 dark:text-zinc-100 min-w-[165px] whitespace-nowrap bg-white dark:bg-zinc-900 border-e-2 border-slate-200 dark:border-zinc-800 shadow-[1px_0_0_0_rgba(0,0,0,0.05)]">
-              {b.displayName || b.name}
+            <td className="sticky right-0 z-10 px-4 py-3.5 text-right font-sans text-[15px] font-bold text-slate-800 dark:text-zinc-100 min-w-[205px] whitespace-nowrap bg-white dark:bg-zinc-900 border-e-2 border-slate-200 dark:border-zinc-800 shadow-[1px_0_0_0_rgba(0,0,0,0.05)]">
+              <div className="flex items-center justify-between gap-2">
+                <span className={b.isActive ? '' : 'text-slate-400 dark:text-zinc-500'}>
+                  {b.displayName || b.name}
+                </span>
+                <span
+                  className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    b.isActive
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
+                      : 'bg-slate-100 text-slate-500 dark:bg-zinc-800 dark:text-zinc-400'
+                  }`}
+                >
+                  {b.isActive ? 'نشط' : 'غير نشط'}
+                </span>
+              </div>
             </td>
             {/* 2. Food */}
             <td className="px-3.5 py-3.5 text-left font-mono text-[15px] font-semibold tabular-nums whitespace-nowrap border-e border-slate-200/60 dark:border-zinc-800/60 text-slate-700 dark:text-zinc-300">

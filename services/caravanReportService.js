@@ -267,6 +267,7 @@ export class CaravanReportService {
             const diffOther = Math.round((itemTotal - rFood - rBev) * 10000) / 10000;
             const rOther = Math.abs(diffOther) <= 0.05 ? 0 : diffOther;
             return {
+              isActive: Math.abs(itemTotal) > 0.0001,
               food: rFood,
               beverage: rBev,
               other: rOther,
@@ -280,6 +281,56 @@ export class CaravanReportService {
           })() : {}),
         };
       });
+
+      if (secType === 1) {
+        const branchRowsRes = await pool.request().query(`
+          SELECT [Code], [Aname]
+          FROM [dbo].[Branchs] WITH (NOLOCK)
+          WHERE [Type] = 1
+          ORDER BY [Code]
+        `);
+        const presentCodes = new Set(records.map((r) => String(r.branchCode)));
+        for (const b of branchRowsRes.recordset || []) {
+          const bCodeNum = Number(b.Code);
+          const bCode = String(b.Code);
+          if (EXCLUDED_BRANCHES_SET.has(bCodeNum)) continue;
+          if (validBranchCodes.length > 0 && !validBranchCodes.includes(bCodeNum)) continue;
+          if (!presentCodes.has(bCode)) {
+            records.push({
+              branchCode: bCode,
+              name: b.Aname || `منفذ ${bCode}`,
+              period: null,
+              cover: 0,
+              cash: 0,
+              visa: 0,
+              cobone: 0,
+              creditLine: 0,
+              total: 0,
+              netRevenue: 0,
+              serviceCharge: 0,
+              salesTax: 0,
+              grandTotal: 0,
+              totalCollected: 0,
+              totalVoids: 0,
+              voidCount: 0,
+              voidDetails: [],
+              variance: 0,
+              marketShare: 0,
+              avgTicket: 0,
+              isActive: false,
+              food: 0,
+              beverage: 0,
+              other: 0,
+              foodNet: 0,
+              beverageNet: 0,
+              otherNet: 0,
+              vodafoneCash: 0,
+              discount: 0,
+              cost: 0,
+            });
+          }
+        }
+      }
 
       const topRow = records.length > 0 ? { name: records[0].name, total: records[0].total, cover: records[0].cover } : null;
       const finalReport = {

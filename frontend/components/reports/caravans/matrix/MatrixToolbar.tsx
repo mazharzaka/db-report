@@ -201,6 +201,44 @@ export const MatrixToolbar = React.memo(function MatrixToolbar({
         )}
       </div>
 
+      {/* Sector 1 Restaurants Filter */}
+      {isRestaurants && (
+        <div className="flex flex-wrap items-center gap-2.5 pt-1">
+          <span className="text-xs font-bold text-slate-700 dark:text-zinc-300 flex items-center gap-1.5">
+            <span
+              className={`h-2.5 w-2.5 rounded-full ${
+                effectiveRideStatusFilter === 'active' ? 'bg-emerald-500' : 'bg-rose-500'
+              }`}
+            />
+            <span>حالة المطاعم:</span>
+          </span>
+          <div className="inline-flex bg-slate-200/60 dark:bg-zinc-800/80 p-1 rounded-xl shadow-inner">
+            <button
+              type="button"
+              onClick={() => handleRideStatusFilterChange('all')}
+              className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
+                effectiveRideStatusFilter === 'all'
+                  ? `${theme.btnActive} shadow-sm`
+                  : 'text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200'
+              }`}
+            >
+              الكل
+            </button>
+            <button
+              type="button"
+              onClick={() => handleRideStatusFilterChange('active')}
+              className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
+                effectiveRideStatusFilter === 'active'
+                  ? `${theme.btnActive} shadow-sm`
+                  : 'text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200'
+              }`}
+            >
+              النشط فقط
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Sector 2 Paid Rides Filter */}
       {sectorType === 2 && (
         <div className="flex flex-wrap items-center gap-2.5 pt-1">

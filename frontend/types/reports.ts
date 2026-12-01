@@ -14,6 +14,7 @@ export interface CaravanRecord {
   cobone?: number;
   creditLine: number;
   discount?: number;
+  isActive?: boolean;
   total: number;
   marketShare: number;
   avgTicket: number;
