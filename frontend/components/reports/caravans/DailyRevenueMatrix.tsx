@@ -96,6 +96,11 @@ export const DailyRevenueMatrix = React.memo(function DailyRevenueMatrix({
     grandFood,
     grandBeverage,
     grandOther,
+    grandService,
+    grandSalesTax,
+    grandDiscount,
+    grandVodafoneCash,
+    grandVariance,
     gateTotals,
     othHeaderGroups,
     isTwoRowHeader,
@@ -543,6 +548,11 @@ export const DailyRevenueMatrix = React.memo(function DailyRevenueMatrix({
                 grandFood={grandFood}
                 grandBeverage={grandBeverage}
                 grandOther={grandOther}
+                grandService={grandService}
+                grandSalesTax={grandSalesTax}
+                grandDiscount={grandDiscount}
+                grandVodafoneCash={grandVodafoneCash}
+                grandVariance={grandVariance}
                 gateTotals={gateTotals}
                 theme={theme}
               />

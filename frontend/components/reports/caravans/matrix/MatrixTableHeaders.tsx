@@ -37,117 +37,34 @@ export const MatrixTableHeaders = React.memo(function MatrixTableHeaders({
   theme,
 }: MatrixTableHeadersProps) {
   if (isRestaurants) {
+    const restHeaders = [
+      { key: 'name', label: 'Name', sticky: true, cls: 'sticky right-0 z-30 min-w-[165px] text-right bg-[#881337] text-white border-e-2 border-rose-400/60 shadow-[1px_0_0_0_rgba(0,0,0,0.1)]' },
+      { key: 'food', label: 'Food', cls: 'min-w-[115px] bg-[#881337] text-white border-e border-white/15' },
+      { key: 'beverage', label: 'Beverage', cls: 'min-w-[115px] bg-[#881337] text-white border-e border-white/15' },
+      { key: 'other', label: 'Other', cls: 'min-w-[115px] bg-[#881337] text-white border-e border-white/15' },
+      { key: 'service', label: 'Service', cls: 'min-w-[110px] bg-[#881337] text-white border-e border-white/15' },
+      { key: 'vat', label: 'VAT', cls: 'min-w-[110px] bg-[#881337] text-white border-e border-white/15' },
+      { key: 'total', label: 'Total', cls: 'min-w-[130px] bg-[#4c0519] text-white border-e-2 border-rose-400/60 font-extrabold' },
+      { key: 'cash', label: 'Cash', cls: 'min-w-[120px] bg-[#065f46] text-white border-e border-white/15' },
+      { key: 'discount', label: 'Discount', cls: 'min-w-[110px] bg-[#70102e] text-white border-e border-white/15' },
+      { key: 'cl', label: 'C/L', cls: 'min-w-[115px] bg-[#92400e] text-white border-e border-white/15' },
+      { key: 'visa', label: 'Visa', cls: 'min-w-[115px] bg-[#1e40af] text-white border-e border-white/15' },
+      { key: 'vodafoneCash', label: 'Vodafone Cash', cls: 'min-w-[125px] bg-[#991b1b] text-white border-e border-white/15' },
+      { key: 'cobone', label: 'Cobone', cls: 'min-w-[115px] bg-[#6b21a8] text-white border-e border-white/15' },
+      { key: 'variance', label: '-/+', cls: 'min-w-[100px] bg-[#334155] text-white' },
+    ];
+
     return (
       <thead>
-        <tr className="bg-[#881337] text-white border-b border-[#70102e] sticky top-0 z-20 shadow-xs">
-          <th
-            rowSpan={2}
-            className="sticky right-0 z-30 px-4 py-3.5 font-bold text-base text-center min-w-[135px] bg-[#881337] text-white border-e-2 border-rose-400/60 shadow-[1px_0_0_0_rgba(0,0,0,0.1)] whitespace-nowrap"
-          >
-            <div className="flex items-center justify-center gap-2">
-              <Calendar className="h-4 w-4 text-white/80" />
-              <span>
-                {effectiveGranularity === 'summary'
-                  ? 'الفترة'
-                  : effectiveGranularity === 'month'
-                    ? 'الشهر'
-                    : 'التاريخ'}
-              </span>
-            </div>
-          </th>
-
-          {restaurantColumns.map((rCol, rIdx) => {
-            const isEven = rIdx % 2 === 0;
-            return (
-              <th
-                key={rCol.branchCode}
-                colSpan={4}
-                className={`px-4 py-3.5 text-center font-bold text-base tracking-wide border-e-2 border-rose-300 dark:border-rose-700 whitespace-nowrap ${
-                  isEven ? 'bg-rose-600 text-white' : 'bg-rose-800 text-white'
-                }`}
-              >
-                {rCol.displayName || rCol.name}
-              </th>
-            );
-          })}
-
-          <th
-            rowSpan={2}
-            className="px-4 py-3.5 text-center font-extrabold text-base min-w-[145px] text-white bg-[#4c0519] border-e-2 border-rose-900 whitespace-nowrap"
-          >
-            Grand Total
-          </th>
-
-          {calcMode !== 'vat' && (
+        <tr className="bg-[#881337] text-white border-b border-[#70102e] sticky top-0 z-20 shadow-xs text-sm font-bold">
+          {restHeaders.map((h) => (
             <th
-              colSpan={4}
-              className="px-4 py-3.5 text-center font-bold text-base tracking-wide bg-[#70102e] text-white whitespace-nowrap border-e border-[#580c24]"
+              key={h.key}
+              className={`px-3.5 py-3.5 text-center whitespace-nowrap ${h.cls}`}
             >
-              Payment Methods
+              {h.label}
             </th>
-          )}
-        </tr>
-
-        <tr className="sticky top-[48px] z-20 shadow-xs text-sm font-bold border-b border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-900">
-          {restaurantColumns.map((rCol, rIdx) => {
-            const isEven = rIdx % 2 === 0;
-            const subBg = isEven
-              ? 'bg-rose-50 text-rose-900 dark:bg-rose-950/35 dark:text-rose-200'
-              : 'bg-rose-100/90 text-rose-950 dark:bg-rose-900/50 dark:text-rose-100';
-            const totBg = isEven
-              ? 'bg-rose-200/75 text-rose-950 dark:bg-rose-500/25 dark:text-rose-100'
-              : 'bg-rose-200/90 text-rose-950 dark:bg-rose-500/35 dark:text-rose-100';
-
-            return (
-              <React.Fragment key={`sub_${rCol.branchCode}`}>
-                <th
-                  title={calcMode === 'erp' ? 'صافي المبيعات بدون ضريبة أو خدمة' : undefined}
-                  className={`px-3.5 py-3 text-center min-w-[115px] border-e border-slate-200/60 dark:border-zinc-800 ${subBg}`}
-                >
-                  <span>Food</span>
-                  {calcMode === 'erp' && <span className="block text-[10px] font-normal opacity-75">صافي</span>}
-                </th>
-                <th
-                  title={calcMode === 'erp' ? 'صافي المبيعات بدون ضريبة أو خدمة' : undefined}
-                  className={`px-3.5 py-3 text-center min-w-[115px] border-e border-slate-200/60 dark:border-zinc-800 ${subBg}`}
-                >
-                  <span>Bev</span>
-                  {calcMode === 'erp' && <span className="block text-[10px] font-normal opacity-75">صافي</span>}
-                </th>
-                <th
-                  title={calcMode === 'erp' ? 'صافي المبيعات بدون ضريبة أو خدمة' : undefined}
-                  className={`px-3.5 py-3 text-center min-w-[115px] border-e border-slate-200/60 dark:border-zinc-800 ${subBg}`}
-                >
-                  <span>Other</span>
-                  {calcMode === 'erp' && <span className="block text-[10px] font-normal opacity-75">صافي</span>}
-                </th>
-                <th
-                  title={calcMode === 'erp' ? 'إجمالي شامل الضريبة والخدمة' : undefined}
-                  className={`px-3.5 py-3 text-center min-w-[130px] border-e-2 border-rose-300 dark:border-rose-700 font-extrabold ${totBg}`}
-                >
-                  <span>Total</span>
-                  {calcMode === 'erp' && <span className="block text-[10px] font-normal opacity-80">شامل</span>}
-                </th>
-              </React.Fragment>
-            );
-          })}
-
-          {calcMode !== 'vat' && (
-            <>
-              <th className="px-3.5 py-3 text-center min-w-[125px] text-emerald-900 dark:text-emerald-300 bg-emerald-50/90 dark:bg-emerald-950/50 border-e border-slate-200 dark:border-zinc-800">
-                Cash
-              </th>
-              <th className="px-3.5 py-3 text-center min-w-[125px] text-blue-900 dark:text-blue-300 bg-blue-50/90 dark:bg-blue-950/50 border-e border-slate-200 dark:border-zinc-800">
-                Visa
-              </th>
-              <th className="px-3.5 py-3 text-center min-w-[125px] text-purple-900 dark:text-purple-300 bg-purple-50/90 dark:bg-purple-950/50 border-e border-slate-200 dark:border-zinc-800">
-                Cobone
-              </th>
-              <th className="px-3.5 py-3 text-center min-w-[125px] text-amber-900 dark:text-amber-300 bg-amber-50/90 dark:bg-amber-950/50">
-                C.L
-              </th>
-            </>
-          )}
+          ))}
         </tr>
       </thead>
     );

@@ -198,6 +198,7 @@ export class CaravanReportService {
       let totalNetRevenue = 0, totalServiceCharge = 0, totalSalesTax = 0, totalVoids = 0, totalVariance = 0;
       let totalFood = 0, totalBeverage = 0, totalOther = 0, totalCost = 0;
       let totalFoodNet = 0, totalBeverageNet = 0, totalOtherNet = 0;
+      let totalVodafoneCash = 0, totalDiscount = 0;
 
       for (const row of rawRecords) {
         totalSales += Number(row.Total) || 0; totalCash += Number(row.Cash) || 0;
@@ -211,6 +212,8 @@ export class CaravanReportService {
           totalOther += Number(row.Other) || 0; totalCost += Number(row.Cost) || 0;
           totalFoodNet += Number(row.FoodNet) || 0; totalBeverageNet += Number(row.BeverageNet) || 0;
           totalOtherNet += Number(row.OtherNet) || 0;
+          totalVodafoneCash += Number(row.VodafoneCash) || 0;
+          totalDiscount += Number(row.Discount) || 0;
         }
       }
 
@@ -229,12 +232,14 @@ export class CaravanReportService {
       const records = rawRecords.map((r) => {
         const itemCash = Math.round((Number(r.Cash) || 0) * 10000) / 10000;
         const itemVisa = Math.round((Number(r.Visa) || 0) * 10000) / 10000;
+        const itemVodafoneCash = Math.round((Number(r.VodafoneCash) || 0) * 10000) / 10000;
         const itemCobone = Math.round((Number(r.Cobone) || 0) * 10000) / 10000;
         const itemCL = Math.round((Number(r["C/L"] ?? r.CL) || 0) * 10000) / 10000;
-        const itemTotal = Number(r.Total) ? Math.round(Number(r.Total) * 10000) / 10000 : Math.round((itemCash + itemVisa + itemCobone + itemCL) * 10000) / 10000;
+        const itemDiscount = Math.round((Number(r.Discount) || 0) * 10000) / 10000;
+        const itemTotal = Number(r.Total) ? Math.round(Number(r.Total) * 10000) / 10000 : Math.round((itemCash + itemVisa + itemVodafoneCash + itemCobone + itemCL) * 10000) / 10000;
         const itemCover = Number(r.Cover) || 0;
         const itemNetRev = Number(r.TotalInv) ? Math.round(Number(r.TotalInv) * 10000) / 10000 : Math.round((itemTotal / 1.14) * 10000) / 10000;
-        const totalCollected = Math.round((itemCash + itemVisa + itemCobone + itemCL) * 10000) / 10000;
+        const totalCollected = Math.round((itemCash + itemVisa + itemVodafoneCash + itemCobone + itemCL) * 10000) / 10000;
         const variance = Math.abs(totalCollected - itemTotal) < 0.005 ? 0 : Math.round((totalCollected - itemTotal) * 10000) / 10000;
         const rowKey = !isSummaryGran ? `${r.Branch_Code}-${r.Period}` : String(r.Branch_Code);
 
@@ -268,6 +273,8 @@ export class CaravanReportService {
               foodNet: rFoodNet,
               beverageNet: rBevNet,
               otherNet: rOtherNet,
+              vodafoneCash: itemVodafoneCash,
+              discount: itemDiscount,
               cost: Math.round((Number(r.Cost) || 0) * 10000) / 10000,
             };
           })() : {}),
@@ -290,6 +297,8 @@ export class CaravanReportService {
             beveragePct: totalSales > 0 ? Math.round((totalBeverage / totalSales) * 1000) / 10 : 0,
             otherPct: totalSales > 0 ? Math.round((totalOther / totalSales) * 1000) / 10 : 0,
             cobonePct: totalSales > 0 ? Math.round((totalCobone / totalSales) * 1000) / 10 : 0,
+            totalVodafoneCash: Math.round((totalVodafoneCash + Number.EPSILON) * 100) / 100,
+            totalDiscount: Math.round((totalDiscount + Number.EPSILON) * 100) / 100,
           } : {}),
           cashPct: totalSales > 0 ? Math.round((totalCash / totalSales) * 1000) / 10 : 0,
           visaPct: totalSales > 0 ? Math.round((totalVisa / totalSales) * 1000) / 10 : 0,

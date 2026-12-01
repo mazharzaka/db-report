@@ -331,9 +331,11 @@ export function executeSectorSalesAndVoidsQueries(
       SELECT tb.[Code] AS [Branch_Code], tb.[Aname] AS [Name], ${selectSalesPeriod}
         SUM(CAST(ISNULL(p.[cover], 0) AS INT)) AS [Cover],
         SUM(CAST(ISNULL(p.[Cash], 0) AS DECIMAL(18, 4))) AS [Cash],
-        SUM(CAST(ISNULL(p.[Visa], 0) + ISNULL(p.[Visa2], 0) + (CASE WHEN @sectorType = 1 THEN 0 ELSE ISNULL(p.[Visa3], 0) END) AS DECIMAL(18, 4))) AS [Visa],
+        SUM(CAST((CASE WHEN @sectorType = 1 THEN ISNULL(p.[Visa], 0) ELSE ISNULL(p.[Visa], 0) + ISNULL(p.[Visa2], 0) + ISNULL(p.[Visa3], 0) END) AS DECIMAL(18, 4))) AS [Visa],
+        SUM(CAST((CASE WHEN @sectorType = 1 THEN ISNULL(p.[Visa2], 0) ELSE 0 END) AS DECIMAL(18, 4))) AS [VodafoneCash],
         SUM(CAST((CASE WHEN @sectorType = 1 THEN ISNULL(p.[Visa3], 0) ELSE 0 END) AS DECIMAL(18, 4))) AS [Cobone],
         SUM(CAST(ISNULL(p.[C/L], 0) AS DECIMAL(18, 4))) AS [CL],
+        SUM(CAST((CASE WHEN @sectorType = 1 THEN ISNULL(p.[TotalDesc], 0) ELSE 0 END) AS DECIMAL(18, 4))) AS [Discount],
         SUM(CAST(ISNULL(p.[Cash], 0) + ISNULL(p.[Visa], 0) + ISNULL(p.[Visa2], 0) + ISNULL(p.[Visa3], 0) + ISNULL(p.[C/L], 0) AS DECIMAL(18, 4))) AS [Total],
         SUM(CAST(ISNULL(p.[TotalInv], 0) AS DECIMAL(18, 4))) AS [TotalInv],
         SUM(CAST(ISNULL(p.[serves_tax], 0) AS DECIMAL(18, 4))) AS [ServiceCharge],
@@ -346,8 +348,8 @@ export function executeSectorSalesAndVoidsQueries(
     )
     ${fbCTE}
     SELECT s.[Branch_Code], s.[Name], ${outerSelectPeriod} ${fbCols}
-      s.[Cover], s.[Cash], s.[Visa], s.[Cobone], s.[CL] AS [C/L], s.[Total], s.[TotalInv], s.[ServiceCharge], s.[SalesTax],
-      ((s.[Cash] + s.[Visa] + s.[Cobone] + s.[CL]) - s.[Total]) AS [Variance],
+      s.[Cover], s.[Cash], s.[Visa], s.[VodafoneCash], s.[Cobone], s.[CL] AS [C/L], s.[Discount], s.[Total], s.[TotalInv], s.[ServiceCharge], s.[SalesTax],
+      ((s.[Cash] + s.[Visa] + s.[VodafoneCash] + s.[Cobone] + s.[CL]) - s.[Total]) AS [Variance],
       SUM(s.[Total]) OVER () AS [GrandTotalNet], SUM(s.[Cash]) OVER () AS [GrandTotalCash],
       SUM(s.[CL]) OVER () AS [GrandTotalCL], SUM(s.[Visa]) OVER () AS [GrandTotalVisa],
       SUM(s.[Cobone]) OVER () AS [GrandTotalCobone], SUM(s.[Cover]) OVER () AS [GrandTotalCover]

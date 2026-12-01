@@ -23,6 +23,11 @@ interface MatrixTableFooterProps {
   grandFood: number;
   grandBeverage: number;
   grandOther: number;
+  grandService?: number;
+  grandSalesTax?: number;
+  grandDiscount?: number;
+  grandVodafoneCash?: number;
+  grandVariance?: number;
   gateTotals: any;
   theme: any;
 }
@@ -42,6 +47,11 @@ export const MatrixTableFooter = React.memo(function MatrixTableFooter({
   grandFood,
   grandBeverage,
   grandOther,
+  grandService = 0,
+  grandSalesTax = 0,
+  grandDiscount = 0,
+  grandVodafoneCash = 0,
+  grandVariance = 0,
   gateTotals,
   theme,
 }: MatrixTableFooterProps) {
@@ -49,51 +59,62 @@ export const MatrixTableFooter = React.memo(function MatrixTableFooter({
     <tfoot className={`sticky bottom-0 z-20 shadow-xl ${theme.solidBg} font-mono tabular-nums tracking-tight !text-white`}>
       {isRestaurants ? (
         <tr className="bg-[#4c0519] !text-white font-bold border-t-2 border-[#881337]">
-          {/* Date Cell */}
-          <td className="sticky right-0 z-30 px-4 py-4 text-center font-sans text-base font-black border-e border-white/20 bg-[#4c0519] !text-white min-w-[135px] shadow-[1px_0_0_0_rgba(0,0,0,0.2)] whitespace-nowrap">
-            الإجمالي العام
+          {/* 1. Name */}
+          <td className="sticky right-0 z-30 px-4 py-4 text-right font-sans text-base font-black border-e-2 border-white/25 bg-[#4c0519] !text-white min-w-[165px] shadow-[1px_0_0_0_rgba(0,0,0,0.2)] whitespace-nowrap">
+            Total
           </td>
-
-          {/* Per-Restaurant Totals (Food, Bev, Other, Total) */}
-          {restaurantColumns.map((rCol) => (
-            <React.Fragment key={`foot_${rCol.branchCode}`}>
-              <td className="px-4 py-4 text-left font-mono text-base font-bold min-w-[115px] border-e border-white/10 !text-white bg-[#5c0e24] tabular-nums whitespace-nowrap">
-                {MONEY_FORMATTER.format(rCol.food)}
-              </td>
-              <td className="px-4 py-4 text-left font-mono text-base font-bold min-w-[115px] border-e border-white/10 !text-white bg-[#5c0e24] tabular-nums whitespace-nowrap">
-                {MONEY_FORMATTER.format(rCol.beverage)}
-              </td>
-              <td className="px-4 py-4 text-left font-mono text-base font-bold min-w-[115px] border-e border-white/10 !text-white bg-[#5c0e24] tabular-nums whitespace-nowrap">
-                {MONEY_FORMATTER.format(rCol.other)}
-              </td>
-              <td className="px-4 py-4 text-left font-mono text-base font-black min-w-[130px] border-e-2 border-white/40 !text-white bg-[#881337] tabular-nums whitespace-nowrap">
-                {MONEY_FORMATTER.format(rCol.total)}
-              </td>
-            </React.Fragment>
-          ))}
-
-          {/* Grand Total */}
-          <td className="px-4 py-4 text-left font-mono text-[17px] font-black min-w-[145px] bg-[#881337] shadow-inner !text-white border-e-2 border-white/40 tabular-nums whitespace-nowrap">
+          {/* 2. Food */}
+          <td className="px-3.5 py-4 text-left font-mono text-[15px] font-bold border-e border-white/15 !text-white bg-[#5c0e24] tabular-nums whitespace-nowrap">
+            {MONEY_FORMATTER.format(grandFood)}
+          </td>
+          {/* 3. Beverage */}
+          <td className="px-3.5 py-4 text-left font-mono text-[15px] font-bold border-e border-white/15 !text-white bg-[#5c0e24] tabular-nums whitespace-nowrap">
+            {MONEY_FORMATTER.format(grandBeverage)}
+          </td>
+          {/* 4. Other */}
+          <td className="px-3.5 py-4 text-left font-mono text-[15px] font-bold border-e border-white/15 !text-white bg-[#5c0e24] tabular-nums whitespace-nowrap">
+            {MONEY_FORMATTER.format(grandOther)}
+          </td>
+          {/* 5. Service */}
+          <td className="px-3.5 py-4 text-left font-mono text-[15px] font-bold border-e border-white/15 !text-white bg-[#5c0e24] tabular-nums whitespace-nowrap">
+            {MONEY_FORMATTER.format(grandService)}
+          </td>
+          {/* 6. VAT */}
+          <td className="px-3.5 py-4 text-left font-mono text-[15px] font-bold border-e border-white/15 !text-white bg-[#5c0e24] tabular-nums whitespace-nowrap">
+            {MONEY_FORMATTER.format(grandSalesTax)}
+          </td>
+          {/* 7. Total */}
+          <td className="px-4 py-4 text-left font-mono text-base font-black bg-[#881337] shadow-inner !text-white border-e-2 border-white/40 tabular-nums whitespace-nowrap">
             {MONEY_FORMATTER.format(grandTotal)}
           </td>
-
-          {/* Payments */}
-          {calcMode !== 'vat' && (
-            <>
-              <td className="px-4 py-4 text-left font-mono text-base font-bold min-w-[125px] text-emerald-300 bg-[#4c0519] border-e border-white/10 tabular-nums whitespace-nowrap">
-                {MONEY_FORMATTER.format(grandCash)}
-              </td>
-              <td className="px-4 py-4 text-left font-mono text-base font-bold min-w-[125px] text-blue-300 bg-[#4c0519] border-e border-white/10 tabular-nums whitespace-nowrap">
-                {MONEY_FORMATTER.format(grandVisa)}
-              </td>
-              <td className="px-4 py-4 text-left font-mono text-base font-bold min-w-[125px] text-purple-300 bg-[#4c0519] border-e border-white/10 tabular-nums whitespace-nowrap">
-                {MONEY_FORMATTER.format(grandCobone)}
-              </td>
-              <td className="px-4 py-4 text-left font-mono text-base font-bold min-w-[125px] text-amber-300 bg-[#4c0519] tabular-nums whitespace-nowrap">
-                {MONEY_FORMATTER.format(grandCoupons)}
-              </td>
-            </>
-          )}
+          {/* 8. Cash */}
+          <td className="px-3.5 py-4 text-left font-mono text-[15px] font-bold text-emerald-300 bg-[#4c0519] border-e border-white/15 tabular-nums whitespace-nowrap">
+            {MONEY_FORMATTER.format(grandCash)}
+          </td>
+          {/* 9. Discount */}
+          <td className="px-3.5 py-4 text-left font-mono text-[15px] font-bold text-rose-200 bg-[#4c0519] border-e border-white/15 tabular-nums whitespace-nowrap">
+            {MONEY_FORMATTER.format(grandDiscount)}
+          </td>
+          {/* 10. C/L */}
+          <td className="px-3.5 py-4 text-left font-mono text-[15px] font-bold text-amber-300 bg-[#4c0519] border-e border-white/15 tabular-nums whitespace-nowrap">
+            {MONEY_FORMATTER.format(grandCoupons)}
+          </td>
+          {/* 11. Visa */}
+          <td className="px-3.5 py-4 text-left font-mono text-[15px] font-bold text-blue-300 bg-[#4c0519] border-e border-white/15 tabular-nums whitespace-nowrap">
+            {MONEY_FORMATTER.format(grandVisa)}
+          </td>
+          {/* 12. Vodafone Cash */}
+          <td className="px-3.5 py-4 text-left font-mono text-[15px] font-bold text-red-300 bg-[#4c0519] border-e border-white/15 tabular-nums whitespace-nowrap">
+            {MONEY_FORMATTER.format(grandVodafoneCash)}
+          </td>
+          {/* 13. Cobone */}
+          <td className="px-3.5 py-4 text-left font-mono text-[15px] font-bold text-purple-300 bg-[#4c0519] border-e border-white/15 tabular-nums whitespace-nowrap">
+            {MONEY_FORMATTER.format(grandCobone)}
+          </td>
+          {/* 14. -/+ */}
+          <td className="px-3.5 py-4 text-left font-mono text-[15px] font-bold text-slate-200 bg-[#334155] tabular-nums whitespace-nowrap">
+            {MONEY_FORMATTER.format(grandVariance)}
+          </td>
         </tr>
       ) : sectorType === 5 ? (
         <tr className="border-t-2 border-[#022c22] bg-[#064e3b] font-mono font-bold text-white shadow-xs">

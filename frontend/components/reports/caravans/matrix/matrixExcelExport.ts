@@ -303,33 +303,36 @@ export async function exportMatrixToExcel({
 
   // 2. Setup Export Columns & Worksheet Data
   if (isRestaurants) {
-    const isVat = calcMode === 'vat';
     const activeRestColumns = (restaurantColumns && restaurantColumns.length > 0
       ? restaurantColumns
       : (restaurantData?.summaryBranches || []).filter(
-          (b) => b.branchCode !== '14' && !b.displayName.includes('كانتين') && !b.displayName.toLowerCase().includes('canteen')
+          (b) =>
+            b.branchCode !== '14' &&
+            !b.displayName.includes('كانتين') &&
+            !b.displayName.toLowerCase().includes('canteen') &&
+            !b.displayName.toLowerCase().includes('touky')
         )
     ).filter((b) => effectiveRideStatusFilter !== 'active' || Math.abs(b.total) > 0.0001);
 
     const restCols: { key: string; width: number }[] = [
-      { key: 'period', width: 16 },
+      { key: 'name', width: 22 },
+      { key: 'food', width: 15 },
+      { key: 'beverage', width: 15 },
+      { key: 'other', width: 15 },
+      { key: 'service', width: 14 },
+      { key: 'vat', width: 14 },
+      { key: 'total', width: 17 },
+      { key: 'cash', width: 15 },
+      { key: 'discount', width: 14 },
+      { key: 'cl', width: 15 },
+      { key: 'visa', width: 15 },
+      { key: 'vodafoneCash', width: 16 },
+      { key: 'cobone', width: 15 },
+      { key: 'variance', width: 13 },
     ];
-    activeRestColumns.forEach((b) => {
-      restCols.push({ key: `food_${b.branchCode}`, width: 14 });
-      restCols.push({ key: `bev_${b.branchCode}`, width: 14 });
-      restCols.push({ key: `oth_${b.branchCode}`, width: 14 });
-      restCols.push({ key: `tot_${b.branchCode}`, width: 16 });
-    });
-    restCols.push({ key: 'grandTotal', width: 18 });
-    if (!isVat) {
-      restCols.push({ key: 'cash', width: 16 });
-      restCols.push({ key: 'visa', width: 16 });
-      restCols.push({ key: 'cobone', width: 16 });
-      restCols.push({ key: 'cl', width: 16 });
-    }
 
     worksheet.columns = restCols;
-    const totalRestColsCount = restCols.length;
+    const totalRestColsCount = restCols.length; // 14
 
     const row1 = worksheet.addRow([]);
     row1.height = 28;
@@ -359,277 +362,81 @@ export async function exportMatrixToExcel({
     titleCell.font = { name: 'Times New Roman', size: 15, bold: true, color: { argb: 'FF4C0519' } };
     titleCell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
 
-    const row3 = worksheet.getRow(3);
-    row3.height = 28;
-    const row4 = worksheet.getRow(4);
-    row4.height = 26;
+    const headerRow = worksheet.getRow(3);
+    headerRow.height = 28;
+    const headerDefs = [
+      { label: 'Name', bg: 'FF881337' },
+      { label: 'Food', bg: 'FF881337' },
+      { label: 'Beverage', bg: 'FF881337' },
+      { label: 'Other', bg: 'FF881337' },
+      { label: 'Service', bg: 'FF881337' },
+      { label: 'VAT', bg: 'FF881337' },
+      { label: 'Total', bg: 'FF4C0519' },
+      { label: 'Cash', bg: 'FF065F46' },
+      { label: 'Discount', bg: 'FF70102E' },
+      { label: 'C/L', bg: 'FF92400E' },
+      { label: 'Visa', bg: 'FF1E40AF' },
+      { label: 'Vodafone Cash', bg: 'FF991B1B' },
+      { label: 'Cobone', bg: 'FF6B21A8' },
+      { label: '-/+', bg: 'FF334155' },
+    ];
 
-    // Col 1 (Date / Period) merged 3 to 4
-    worksheet.mergeCells(3, 1, 4, 1);
-    const col1Label =
-      effectiveGranularity === 'summary' ? 'Period' : effectiveGranularity === 'month' ? 'Month' : 'Date';
-    worksheet.getCell(3, 1).value = col1Label;
-    styleRange(worksheet, 3, 1, 4, 1, {
-      font: { name: 'Times New Roman', size: 12, bold: true, color: { argb: 'FFFFFFFF' } },
-      fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF881337' } },
-      alignment: centerMiddleAlign,
-      border: thinBorder,
-    });
-
-    // Row 3 Restaurant Headers
-    activeRestColumns.forEach((b, rIdx) => {
-      const startCol = 2 + rIdx * 4;
-      const endCol = startCol + 3;
-      worksheet.mergeCells(3, startCol, 3, endCol);
-      const cell = worksheet.getCell(3, startCol);
-      cell.value = b.displayName || b.name;
-      const headerColor = rIdx % 2 === 0 ? 'FFE11D48' : 'FF9F1239'; // Alternating light rose vs deeper rose
-      styleRange(worksheet, 3, startCol, 3, endCol, {
+    headerDefs.forEach((hd, idx) => {
+      const cIdx = idx + 1;
+      worksheet.getCell(3, cIdx).value = hd.label;
+      styleRange(worksheet, 3, cIdx, 3, cIdx, {
         font: { name: 'Times New Roman', size: 12, bold: true, color: { argb: 'FFFFFFFF' } },
-        fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColor } },
+        fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: hd.bg } },
         alignment: centerMiddleAlign,
         border: thinBorder,
       });
-
-      // Row 4 Sub-headers
-      const subs = calcMode === 'erp' ? ['Food (Net)', 'Bev (Net)', 'Other (Net)', 'Total (Gross)'] : ['Food', 'Bev', 'Other', 'Total'];
-      const subBgColor = rIdx % 2 === 0 ? 'FFFFF1F2' : 'FFFFE4E6';
-      subs.forEach((sub, sIdx) => {
-        const cIdx = startCol + sIdx;
-        worksheet.getCell(4, cIdx).value = sub;
-        const isTotCol = sIdx === 3;
-        styleRange(worksheet, 4, cIdx, 4, cIdx, {
-          font: { name: 'Times New Roman', size: 11, bold: true, color: { argb: isTotCol ? 'FF881337' : 'FF0F172A' } },
-          fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: isTotCol ? 'FFFECDD3' : subBgColor } },
-          alignment: centerMiddleAlign,
-          border: isTotCol
-            ? {
-                top: { style: 'thin', color: { argb: 'FF000000' } },
-                bottom: { style: 'thin', color: { argb: 'FF000000' } },
-                left: { style: 'thin', color: { argb: 'FF000000' } },
-                right: { style: 'medium', color: { argb: 'FF881337' } },
-              }
-            : thinBorder,
-        });
-      });
     });
 
-    // Grand Total Column
-    const gtCol = 2 + activeRestColumns.length * 4;
-    worksheet.mergeCells(3, gtCol, 4, gtCol);
-    worksheet.getCell(3, gtCol).value = 'Grand Total';
-    styleRange(worksheet, 3, gtCol, 4, gtCol, {
-      font: { name: 'Times New Roman', size: 12, bold: true, color: { argb: 'FFFFFFFF' } },
-      fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF4C0519' } },
-      alignment: centerMiddleAlign,
-      border: {
-        top: { style: 'thin', color: { argb: 'FF000000' } },
-        bottom: { style: 'thin', color: { argb: 'FF000000' } },
-        left: { style: 'thin', color: { argb: 'FF000000' } },
-        right: { style: 'medium', color: { argb: 'FF881337' } },
-      },
-    });
-
-    // Payment Methods
-    if (!isVat) {
-      const payCol = gtCol + 1;
-      worksheet.mergeCells(3, payCol, 3, payCol + 3);
-      worksheet.getCell(3, payCol).value = 'Payment Methods';
-      styleRange(worksheet, 3, payCol, 3, payCol + 3, {
-        font: { name: 'Times New Roman', size: 12, bold: true, color: { argb: 'FFFFFFFF' } },
-        fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF70102E' } },
-        alignment: centerMiddleAlign,
-        border: thinBorder,
-      });
-
-      const paySubs = [
-        { label: 'Cash', color: 'FFD1FAE5', fontColor: 'FF065F46' },
-        { label: 'Visa', color: 'FFDBEAFE', fontColor: 'FF1E40AF' },
-        { label: 'Cobone', color: 'FFF3E8FF', fontColor: 'FF6B21A8' },
-        { label: 'C.L', color: 'FFFEF3C7', fontColor: 'FF92400E' },
+    const startDataRow = 4;
+    activeRestColumns.forEach((b) => {
+      const rowVals = [
+        b.displayName || b.name,
+        b.food || 0,
+        b.beverage || 0,
+        b.other || 0,
+        b.serviceCharge || 0,
+        b.salesTax || 0,
+        b.total || 0,
+        b.cash || 0,
+        b.discount || 0,
+        b.cl || 0,
+        b.visa || 0,
+        b.vodafoneCash || 0,
+        b.cobone || 0,
+        b.variance || 0,
       ];
-      paySubs.forEach((ps, sIdx) => {
-        const cIdx = payCol + sIdx;
-        worksheet.getCell(4, cIdx).value = ps.label;
-        styleRange(worksheet, 4, cIdx, 4, cIdx, {
-          font: { name: 'Times New Roman', size: 11, bold: true, color: { argb: ps.fontColor } },
-          fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: ps.color } },
-          alignment: centerMiddleAlign,
-          border: thinBorder,
-        });
-      });
-    }
-
-    // Rows Data
-    type RestGroupItem = {
-      label: string;
-      branches: RestaurantBranchRow[];
-      total: number;
-      cash: number;
-      visa: number;
-      cobone: number;
-      cl: number;
-    };
-    let dataGroups: RestGroupItem[] = [];
-
-    if (effectiveGranularity === 'summary') {
-      dataGroups = [
-        {
-          label: 'Total Period',
-          branches: restaurantData?.summaryBranches || [],
-          total: grandTotal,
-          cash: grandCash,
-          visa: grandVisa,
-          cobone: grandCobone,
-          cl: grandCoupons,
-        },
-      ];
-    } else if (effectiveGranularity === 'month') {
-      dataGroups = (restaurantData?.monthGroups || []).map((m) => ({
-        label: m.monthLabel,
-        branches: m.branches,
-        total: m.total ?? m.branches.reduce((s, b) => s + b.total, 0),
-        cash: m.cash ?? m.branches.reduce((s, b) => s + b.cash, 0),
-        visa: m.visa ?? m.branches.reduce((s, b) => s + b.visa, 0),
-        cobone: (m as any).cobone ?? m.branches.reduce((s, b) => s + (b.cobone || 0), 0),
-        cl: m.cl ?? m.branches.reduce((s, b) => s + b.cl, 0),
-      }));
-    } else {
-      dataGroups = (restaurantData?.dayGroups || []).map((d) => ({
-        label: d.date,
-        branches: d.branches,
-        total: d.total ?? d.branches.reduce((s, b) => s + b.total, 0),
-        cash: d.cash ?? d.branches.reduce((s, b) => s + b.cash, 0),
-        visa: d.visa ?? d.branches.reduce((s, b) => s + b.visa, 0),
-        cobone: (d as any).cobone ?? d.branches.reduce((s, b) => s + (b.cobone || 0), 0),
-        cl: d.cl ?? d.branches.reduce((s, b) => s + b.cl, 0),
-      }));
-    }
-
-    const startDataRow = 5;
-    dataGroups.forEach((item, rIdx) => {
-      const curRow = startDataRow + rIdx;
-      const branchMap = new Map<string, RestaurantBranchRow>();
-      item.branches.forEach((b) => branchMap.set(String(b.branchCode), b));
-
-      const rowVals: any[] = [item.label];
-      const totColLetters: string[] = [];
-
-      activeRestColumns.forEach((rCol, colIdx) => {
-        const b = branchMap.get(String(rCol.branchCode));
-        const food = b ? b.food : 0;
-        const bev = b ? b.beverage : 0;
-        const oth = b ? b.other : 0;
-        const startC = 2 + colIdx * 4;
-        const foodLetter = getExcelColName(startC);
-        const othLetter = getExcelColName(startC + 2);
-        const totLetter = getExcelColName(startC + 3);
-        totColLetters.push(totLetter + curRow);
-
-        rowVals.push(food, bev, oth);
-        if (calcMode === 'erp') {
-          // On default 'erp' mode: exports exact Net Food / Bev / Other + exact Gross Total per restaurant (do NOT use =SUM(Food:Other) for per-restaurant Total in 'erp' mode)
-          rowVals.push(b ? b.total : 0);
-        } else {
-          rowVals.push({
-            formula: `SUM(${foodLetter}${curRow}:${othLetter}${curRow})`,
-            result: b ? b.total : 0,
-          });
-        }
-      });
-
-      // Grand Total formula summing each restaurant's Total column
-      const gtFormula = totColLetters.length > 0 ? totColLetters.join('+') : '0';
-      rowVals.push({ formula: gtFormula, result: item.total });
-
-      if (!isVat) {
-        rowVals.push(item.cash, item.visa, item.cobone, item.cl);
-      }
-
       const row = worksheet.addRow(rowVals);
       row.height = 24;
 
-      // Styling
       const c1 = row.getCell(1);
-      c1.alignment = centerMiddleAlign;
+      c1.alignment = { vertical: 'middle', horizontal: 'right' };
       c1.font = { name: 'Times New Roman', size: 11, bold: true, color: { argb: 'FF0F172A' } };
       c1.border = thinBorder;
 
-      activeRestColumns.forEach((_, colIdx) => {
-        const startC = 2 + colIdx * 4;
-        const subBg = colIdx % 2 === 0 ? 'FFFFF1F2' : 'FFFFE4E6';
-
-        for (let c = startC; c <= startC + 2; c++) {
-          const cell = row.getCell(c);
-          cell.numFmt = '#,##0.00';
-          cell.alignment = { vertical: 'middle', horizontal: 'right' };
-          cell.font = { name: 'Times New Roman', size: 11, color: { argb: 'FF0F172A' } };
-          cell.border = thinBorder;
-          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: subBg } };
-        }
-
-        // Total Column
-        const totCell = row.getCell(startC + 3);
-        totCell.numFmt = '#,##0.00';
-        totCell.alignment = { vertical: 'middle', horizontal: 'right' };
-        totCell.font = { name: 'Times New Roman', size: 11, bold: true, color: { argb: 'FF881337' } };
-        totCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
-        totCell.border = {
-          top: { style: 'thin', color: { argb: 'FF000000' } },
-          bottom: { style: 'thin', color: { argb: 'FF000000' } },
-          left: { style: 'thin', color: { argb: 'FF000000' } },
-          right: { style: 'medium', color: { argb: 'FF881337' } },
+      for (let c = 2; c <= totalRestColsCount; c++) {
+        const cell = row.getCell(c);
+        cell.numFmt = '#,##0.00';
+        cell.alignment = { vertical: 'middle', horizontal: 'right' };
+        cell.font = {
+          name: 'Times New Roman',
+          size: 11,
+          bold: c === 7,
+          color: { argb: c === 7 ? 'FF4C0519' : 'FF0F172A' },
         };
-      });
-
-      // Grand Total Cell
-      const gtCell = row.getCell(gtCol);
-      gtCell.numFmt = '#,##0.00';
-      gtCell.alignment = { vertical: 'middle', horizontal: 'right' };
-      gtCell.font = { name: 'Times New Roman', size: 11, bold: true, color: { argb: 'FF4C0519' } };
-      gtCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFE4E6' } };
-      gtCell.border = {
-        top: { style: 'thin', color: { argb: 'FF000000' } },
-        bottom: { style: 'thin', color: { argb: 'FF000000' } },
-        left: { style: 'thin', color: { argb: 'FF000000' } },
-        right: { style: 'medium', color: { argb: 'FF881337' } },
-      };
-
-      if (!isVat) {
-        const payCol = gtCol + 1;
-        const cashCell = row.getCell(payCol);
-        cashCell.numFmt = '#,##0.00';
-        cashCell.alignment = { vertical: 'middle', horizontal: 'right' };
-        cashCell.font = { name: 'Times New Roman', size: 11, bold: true, color: { argb: 'FF065F46' } };
-        cashCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFECFDF5' } };
-        cashCell.border = thinBorder;
-
-        const visaCell = row.getCell(payCol + 1);
-        visaCell.numFmt = '#,##0.00';
-        visaCell.alignment = { vertical: 'middle', horizontal: 'right' };
-        visaCell.font = { name: 'Times New Roman', size: 11, bold: true, color: { argb: 'FF1E40AF' } };
-        visaCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFF6FF' } };
-        visaCell.border = thinBorder;
-
-        const coboneCell = row.getCell(payCol + 2);
-        coboneCell.numFmt = '#,##0.00';
-        coboneCell.alignment = { vertical: 'middle', horizontal: 'right' };
-        coboneCell.font = { name: 'Times New Roman', size: 11, bold: true, color: { argb: 'FF6B21A8' } };
-        coboneCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF3E8FF' } };
-        coboneCell.border = thinBorder;
-
-        const clCell = row.getCell(payCol + 3);
-        clCell.numFmt = '#,##0.00';
-        clCell.alignment = { vertical: 'middle', horizontal: 'right' };
-        clCell.font = { name: 'Times New Roman', size: 11, bold: true, color: { argb: 'FF92400E' } };
-        clCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFBEB' } };
-        clCell.border = thinBorder;
+        cell.border = thinBorder;
+        if (c === 7) {
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFE4E6' } };
+        }
       }
     });
 
-    // Bottom Totals Row
-    const endDataRow = startDataRow + dataGroups.length - 1;
-    const totalsRowVals: any[] = ['TOTAL'];
+    const endDataRow = startDataRow + activeRestColumns.length - 1;
+    const totalsRowVals: any[] = ['Total'];
     for (let c = 2; c <= totalRestColsCount; c++) {
       const colLetter = getExcelColName(c);
       if (endDataRow >= startDataRow) {

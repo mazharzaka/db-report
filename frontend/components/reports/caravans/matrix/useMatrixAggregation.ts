@@ -58,11 +58,16 @@ export function useMatrixAggregation({
     let rawTotalFoodNetScaled = 0;
     let rawTotalBeverageNetScaled = 0;
     let rawTotalOtherNetScaled = 0;
+    let rawTotalServiceScaled = 0;
+    let rawTotalSalesTaxScaled = 0;
     let rawTotalSalesScaled = 0;
     let rawTotalCashScaled = 0;
-    let rawTotalVisaScaled = 0;
-    let rawTotalCoboneScaled = 0;
+    let rawTotalDiscountScaled = 0;
     let rawTotalCLScaled = 0;
+    let rawTotalVisaScaled = 0;
+    let rawTotalVodafoneCashScaled = 0;
+    let rawTotalCoboneScaled = 0;
+    let rawTotalVarianceScaled = 0;
 
     const branchSummaryMap = new Map<string, {
       branchCode: string;
@@ -73,11 +78,16 @@ export function useMatrixAggregation({
       foodNet: number;
       beverageNet: number;
       otherNet: number;
+      serviceCharge: number;
+      salesTax: number;
       total: number;
       cash: number;
-      visa: number;
-      cobone: number;
+      discount: number;
       cl: number;
+      visa: number;
+      vodafoneCash: number;
+      cobone: number;
+      variance: number;
     }>();
 
     const monthMap = new Map<string, {
@@ -123,8 +133,13 @@ export function useMatrixAggregation({
       const branchCode = String(r.branchCode || '').trim();
       const branchName = r.name || `منفذ ${branchCode}`;
 
-      // Exclude Canteen (Branch 14) from Restaurants sector
-      if (branchCode === '14' || branchName.includes('كانتين') || branchName.toLowerCase().includes('canteen')) {
+      // Exclude Canteen (Branch 14) and Touky's Island from Restaurants sector
+      if (
+        branchCode === '14' ||
+        branchName.includes('كانتين') ||
+        branchName.toLowerCase().includes('canteen') ||
+        branchName.toLowerCase().includes('touky')
+      ) {
         return;
       }
       const food = Number((r as any).food) || 0;
@@ -133,12 +148,18 @@ export function useMatrixAggregation({
       const foodNet = (r as any).foodNet != null ? Number((r as any).foodNet) : food / 1.14;
       const beverageNet = (r as any).beverageNet != null ? Number((r as any).beverageNet) : beverage / 1.14;
       const otherNet = (r as any).otherNet != null ? Number((r as any).otherNet) : other / 1.14;
+      const serviceCharge = Number((r as any).serviceCharge) || 0;
+      const salesTax = Number((r as any).salesTax) || 0;
       const cash = Number(r.cash) || 0;
-      const visa = Number(r.visa) || 0;
-      const cobone = Number((r as any).cobone) || 0;
+      const discount = Number((r as any).discount) || 0;
       const cl = Number(r.creditLine ?? (r as any).cl) || 0;
+      const visa = Number(r.visa) || 0;
+      const vodafoneCash = Number((r as any).vodafoneCash) || 0;
+      const cobone = Number((r as any).cobone) || 0;
       const rawTotal = Number(r.total) || 0;
-      const total = Math.abs(cash + visa + cobone + cl) > 0.0001 ? (cash + visa + cobone + cl) : rawTotal;
+      const paymentsSum = cash + visa + vodafoneCash + cobone + cl;
+      const total = Math.abs(paymentsSum) > 0.0001 ? paymentsSum : rawTotal;
+      const variance = (r as any).variance != null ? Number((r as any).variance) || 0 : paymentsSum - total;
 
       rawTotalFoodScaled += Math.round(food * 10000);
       rawTotalBeverageScaled += Math.round(beverage * 10000);
@@ -146,11 +167,16 @@ export function useMatrixAggregation({
       rawTotalFoodNetScaled += Math.round(foodNet * 10000);
       rawTotalBeverageNetScaled += Math.round(beverageNet * 10000);
       rawTotalOtherNetScaled += Math.round(otherNet * 10000);
+      rawTotalServiceScaled += Math.round(serviceCharge * 10000);
+      rawTotalSalesTaxScaled += Math.round(salesTax * 10000);
       rawTotalSalesScaled += Math.round(total * 10000);
       rawTotalCashScaled += Math.round(cash * 10000);
-      rawTotalVisaScaled += Math.round(visa * 10000);
-      rawTotalCoboneScaled += Math.round(cobone * 10000);
+      rawTotalDiscountScaled += Math.round(discount * 10000);
       rawTotalCLScaled += Math.round(cl * 10000);
+      rawTotalVisaScaled += Math.round(visa * 10000);
+      rawTotalVodafoneCashScaled += Math.round(vodafoneCash * 10000);
+      rawTotalCoboneScaled += Math.round(cobone * 10000);
+      rawTotalVarianceScaled += Math.round(variance * 10000);
 
       // Summary
       if (!branchSummaryMap.has(branchCode)) {
@@ -163,11 +189,16 @@ export function useMatrixAggregation({
           foodNet: 0,
           beverageNet: 0,
           otherNet: 0,
+          serviceCharge: 0,
+          salesTax: 0,
           total: 0,
           cash: 0,
-          visa: 0,
-          cobone: 0,
+          discount: 0,
           cl: 0,
+          visa: 0,
+          vodafoneCash: 0,
+          cobone: 0,
+          variance: 0,
         });
       }
       const bs = branchSummaryMap.get(branchCode)!;
@@ -177,11 +208,16 @@ export function useMatrixAggregation({
       bs.foodNet += foodNet;
       bs.beverageNet += beverageNet;
       bs.otherNet += otherNet;
+      bs.serviceCharge += serviceCharge;
+      bs.salesTax += salesTax;
       bs.total += total;
       bs.cash += cash;
-      bs.visa += visa;
-      bs.cobone += cobone;
+      bs.discount += discount;
       bs.cl += cl;
+      bs.visa += visa;
+      bs.vodafoneCash += vodafoneCash;
+      bs.cobone += cobone;
+      bs.variance += variance;
 
       // Month
       const monthKey = rawPeriod.length >= 7 ? rawPeriod.slice(0, 7) : 'غير محدد';
@@ -265,12 +301,24 @@ export function useMatrixAggregation({
       foodNet: number;
       beverageNet: number;
       otherNet: number;
+      serviceCharge?: number;
+      salesTax?: number;
       total: number;
       cash: number;
-      visa: number;
-      cobone: number;
+      discount?: number;
       cl: number;
+      visa: number;
+      vodafoneCash?: number;
+      cobone: number;
+      variance?: number;
     }): RestaurantBranchRow => {
+      const baseExtras = {
+        serviceCharge: b.serviceCharge ?? 0,
+        salesTax: b.salesTax ?? 0,
+        discount: b.discount ?? 0,
+        vodafoneCash: b.vodafoneCash ?? 0,
+        variance: b.variance ?? 0,
+      };
       if (calcMode === 'erp') {
         return {
           branchCode: b.branchCode,
@@ -282,6 +330,7 @@ export function useMatrixAggregation({
           foodNet: b.foodNet,
           beverageNet: b.beverageNet,
           otherNet: b.otherNet,
+          ...baseExtras,
           total: b.total, // Exact Gross
           cash: b.cash,
           visa: b.visa,
@@ -304,6 +353,7 @@ export function useMatrixAggregation({
           foodNet: f,
           beverageNet: bev,
           otherNet: oth,
+          ...baseExtras,
           total: tot,
           cash: b.cash,
           visa: b.visa,
@@ -326,6 +376,7 @@ export function useMatrixAggregation({
           foodNet: b.foodNet,
           beverageNet: b.beverageNet,
           otherNet: b.otherNet,
+          ...baseExtras,
           total: totVat,
           cash: b.cash,
           visa: b.visa,
@@ -344,6 +395,7 @@ export function useMatrixAggregation({
         foodNet: b.foodNet,
         beverageNet: b.beverageNet,
         otherNet: b.otherNet,
+        ...baseExtras,
         total: b.total,
         cash: b.cash,
         visa: b.visa,
@@ -354,7 +406,7 @@ export function useMatrixAggregation({
 
     const summaryBranches: RestaurantBranchRow[] = Array.from(branchSummaryMap.values())
       .map(transformBranch)
-      .sort((a, b) => b.total - a.total);
+      .sort((a, b) => (sortOrder === 'asc' ? a.total - b.total : b.total - a.total));
 
     const monthGroups = Array.from(monthMap.entries())
       .map(([monthKey, m]) => {
@@ -447,15 +499,26 @@ export function useMatrixAggregation({
       grandTotal = round2(vFood + vBev + vOth);
     }
 
+    const grandService = round2(rawTotalServiceScaled / 10000);
+    const grandSalesTax = round2(rawTotalSalesTaxScaled / 10000);
+    const grandDiscount = round2(rawTotalDiscountScaled / 10000);
+    const grandVodafoneCash = round2(rawTotalVodafoneCashScaled / 10000);
+    const grandVariance = round2(rawTotalVarianceScaled / 10000);
+
     return {
       grandFood,
       grandBeverage,
       grandOther,
+      grandService,
+      grandSalesTax,
       grandTotal,
       grandCash,
-      grandVisa,
-      grandCobone,
+      grandDiscount,
       grandCL,
+      grandVisa,
+      grandVodafoneCash,
+      grandCobone,
+      grandVariance,
       summaryBranches,
       monthGroups,
       dayGroups,
@@ -1089,14 +1152,17 @@ export function useMatrixAggregation({
   }, [sectorType, columns]);
 
   const isTwoRowHeader =
-    isRestaurants ||
     sectorType === 5 ||
     (sectorType === 6 && othHeaderGroups.some((g) => g.parentHeader !== null));
 
   const restaurantColumns = useMemo<RestaurantBranchRow[]>(() => {
     if (!isRestaurants || !restaurantData) return [];
     let list = restaurantData.summaryBranches.filter(
-      (b) => b.branchCode !== '14' && !b.displayName.includes('كانتين') && !b.displayName.toLowerCase().includes('canteen')
+      (b) =>
+        b.branchCode !== '14' &&
+        !b.displayName.includes('كانتين') &&
+        !b.displayName.toLowerCase().includes('canteen') &&
+        !b.displayName.toLowerCase().includes('touky')
     );
     if (effectiveRideStatusFilter === 'active') {
       list = list.filter((b) => Math.abs(b.total) > 0.0001);
@@ -1106,7 +1172,7 @@ export function useMatrixAggregation({
 
   const totalTableCols = useMemo(() => {
     if (isRestaurants) {
-      return 1 + (restaurantColumns.length * 4) + 1 + (calcMode === 'vat' ? 0 : 4);
+      return 14;
     }
     if (sectorType === 5) {
       return 29;
@@ -1130,6 +1196,11 @@ export function useMatrixAggregation({
     grandCash,
     grandVisa,
     grandCobone: isRestaurants ? (restaurantData?.grandCobone || 0) : 0,
+    grandService: isRestaurants ? (restaurantData?.grandService || 0) : 0,
+    grandSalesTax: isRestaurants ? (restaurantData?.grandSalesTax || 0) : 0,
+    grandDiscount: isRestaurants ? (restaurantData?.grandDiscount || 0) : 0,
+    grandVodafoneCash: isRestaurants ? (restaurantData?.grandVodafoneCash || 0) : 0,
+    grandVariance: isRestaurants ? (restaurantData?.grandVariance || 0) : 0,
     grandCoupons,
     grandCashVisa,
     grandFood,

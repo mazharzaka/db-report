@@ -62,11 +62,16 @@ export interface RestaurantBranchRow {
   foodNet?: number;
   beverageNet?: number;
   otherNet?: number;
+  serviceCharge: number;
+  salesTax: number;
   total: number;
   cash: number;
-  visa: number;
-  cobone: number;
+  discount: number;
   cl: number;
+  visa: number;
+  vodafoneCash: number;
+  cobone: number;
+  variance: number;
 }
 
 export interface DailyRevenueMatrixProps {

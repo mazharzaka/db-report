@@ -10,8 +10,10 @@ export interface CaravanRecord {
   cover: number;
   cash: number;
   visa: number;
+  vodafoneCash?: number;
   cobone?: number;
   creditLine: number;
+  discount?: number;
   total: number;
   marketShare: number;
   avgTicket: number;
@@ -146,8 +148,10 @@ export interface ReportSummary {
   totalSales: number;
   totalCash: number;
   totalVisa: number;
+  totalVodafoneCash?: number;
   totalCobone?: number;
   totalCL: number;
+  totalDiscount?: number;
   totalCover: number;
   cashPct: number;
   visaPct: number;
