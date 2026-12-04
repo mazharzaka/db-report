@@ -16,6 +16,7 @@ import {
   X,
   Layers,
   LogOut,
+  Handshake,
 } from 'lucide-react';
 import { SECTORS_LIST, SectorConfig, SECTOR_ICONS } from '@/config/sectorsConfig';
 
@@ -210,6 +211,57 @@ export function Sidebar() {
               </Link>
             );
           })}
+
+          {/* الأنشطة المشتركة والاستحقاقات (شيرنج / Accruals) — معزول عن القطاعات 1-6 */}
+          <div className="pt-2">
+            {!isCollapsed && (
+              <div className="px-2 pb-1.5 text-[11px] font-bold text-slate-400 dark:text-zinc-500">
+                الأنشطة المشتركة
+              </div>
+            )}
+            {(() => {
+              const isSharingActive = normalize(pathname || '') === '/reports/sharing';
+              return (
+                <Link
+                  href="/reports/sharing"
+                  title="شيرنج / Accruals"
+                  className={`group relative flex items-center rounded-xl transition-all duration-200 ${
+                    isCollapsed ? 'justify-center h-11 w-11 mx-auto' : 'gap-3 px-3 py-2.5 text-sm'
+                  } ${
+                    isSharingActive
+                      ? 'bg-[#0d9488] text-white shadow-lg shadow-teal-500/35 ring-1 ring-teal-400/50 font-bold'
+                      : 'font-semibold text-slate-600 hover:bg-teal-50/70 hover:text-teal-800 dark:text-zinc-400 dark:hover:bg-teal-950/30 dark:hover:text-teal-300'
+                  }`}
+                >
+                  <div
+                    className={`flex ${isCollapsed ? 'h-full w-full' : 'h-9 w-9'} shrink-0 items-center justify-center rounded-lg transition-colors ${
+                      isSharingActive
+                        ? isCollapsed
+                          ? 'bg-transparent text-inherit'
+                          : 'bg-white/20 text-white'
+                        : 'bg-teal-50 text-teal-600 group-hover:bg-teal-100 dark:bg-teal-950/40 dark:text-teal-400'
+                    }`}
+                  >
+                    <Handshake className="h-5 w-5" />
+                  </div>
+                  {!isCollapsed && (
+                    <div className="flex flex-1 items-center justify-between overflow-hidden">
+                      <span className="truncate text-sm font-bold">شيرنج / Accruals</span>
+                      <span
+                        className={`font-mono text-[10px] font-semibold rounded-md px-1.5 py-0.5 tracking-tight ${
+                          isSharingActive
+                            ? 'bg-white/20 text-white'
+                            : 'bg-teal-50 text-teal-700 dark:bg-teal-950/50 dark:text-teal-300'
+                        }`}
+                      >
+                        Sharing
+                      </span>
+                    </div>
+                  )}
+                </Link>
+              );
+            })()}
+          </div>
         </nav>
 
         {/* Footer Info & Logout */}

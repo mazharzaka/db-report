@@ -7,6 +7,7 @@
 import { Router } from "express";
 import { rbacPlaceholder } from "../middlewares/rbacPlaceholder.js";
 import { exportCaravanExcel } from "../controllers/exportController.js";
+import { handleSharingReport } from "../controllers/sharingController.js";
 import {
   handleHealthCheck,
   handleSectorBranches,
@@ -63,5 +64,8 @@ router.get(
   viewerAccess,
   handleAuditBenchmark
 );
+
+// 7. الأنشطة المشتركة والاستحقاقات (شيرنج / Accruals) — معزول عن القطاعات (1-6)
+router.get("/api/reports/sharing", viewerAccess, handleSharingReport);
 
 export default router;

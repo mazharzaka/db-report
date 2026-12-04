@@ -1,0 +1,84 @@
+{
+  "version": "1.0.0",
+  "notes": "ملف إعدادات الأنشطة المشتركة (شيرنج / Accruals) — معزول تماماً عن القطاعات التشغيلية (1-6) وجاهز للمطابقة مع الشيت المرجعي.",
+  "activities": [
+    {
+      "id": "sh-vr-partner-1",
+      "activityName": "أنشطة مشاركة خارجية (قيد المطابقة)",
+      "partnerName": "شريك التشغيل — نشاط 1",
+      "branchCode": null,
+      "activityTaxRate": 14,
+      "partnerSharePct": 60,
+      "dreamParkSharePct": 40,
+      "fixedDeduction": 0,
+      "isPlaceholder": true,
+      "notes": "بند مبدئي لحين ربط كود المنفذ من الشيت المرجعي"
+    },
+    {
+      "id": "sh-kiosk-partner-2",
+      "activityName": "أكشاك وأنشطة ترفيهية مشتركة",
+      "partnerName": "شريك التشغيل — نشاط 2",
+      "branchCode": null,
+      "activityTaxRate": 14,
+      "partnerSharePct": 50,
+      "dreamParkSharePct": 50,
+      "fixedDeduction": 0,
+      "isPlaceholder": true,
+      "notes": "نسبة المشاركة والخصم الثابت قيد المراجعة مع الإدارة المالية"
+    }
+  ],
+  "secondarySections": {
+    "horrorCastle": {
+      "title": "قلعة الرعب",
+      "status": "placeholder",
+      "notes": "قسم مستقل لمتابعة بنود وتسويات قلعة الرعب بعيداً عن جدول المبيعات الرئيسي لحين اعتماد شيت التشغيل النهائي.",
+      "items": [
+        {
+          "id": "hc-main",
+          "label": "إيرادات تذاكر قلعة الرعب",
+          "branchCode": null,
+          "partnerSharePct": 50,
+          "dreamParkSharePct": 50,
+          "fixedDeduction": 0,
+          "status": "قيد المطابقة",
+          "notes": "بانتظار تحديد أكواد الأصناف / الفروع المعتمدة"
+        }
+      ]
+    },
+    "contracts": [
+      {
+        "id": "cnt-001",
+        "partnerName": "شركاء الأنشطة المشتركة",
+        "activityName": "عقود الشيرنج والاستحقاقات",
+        "contractType": "مشاركة إيرادات + خصم ثابت",
+        "startDate": "2026-01-01",
+        "endDate": "2026-12-31",
+        "partnerSharePct": 50,
+        "dreamParkSharePct": 50,
+        "fixedDeduction": 0,
+        "status": "مسودة مبدئية",
+        "notes": "يتم تحديث بنود العقود والحد الأدنى المضمون فور رفع الشيت المرجعي"
+      }
+    ],
+    "terms": [
+      {
+        "id": "term-1",
+        "title": "عزل حسابات الضريبة والاستحقاقات",
+        "category": "ضوابط مالية",
+        "description": "تُحتسب ضريبة النشاط أولاً على إجمالي المبيعات، ثم تُطبّق نسب الشيرنج والخصومات الثابتة بدقة 6 علامات عشرية (DECIMAL 18,6) مع القطع عند رقمين عشريين للعرض."
+      },
+      {
+        "id": "term-2",
+        "title": "استقلالية القطاعات التشغيلية (1-6)",
+        "category": "عزل البيانات",
+        "description": "تقارير الشيرنج والاستحقاقات معزولة بالكامل عن مصفوفات وأرقام القطاعات الستة ولا تؤثر على إجمالياتها."
+      },
+      {
+        "id": "term-3",
+        "title": "الخصومات الثابتة والتسويات",
+        "category": "شروط التعاقد",
+        "description": "تُخصم المصروفات أو الإيجارات الثابتة المنصوص عليها في العقد وفق شروط كل شريك بعد التحقق من صافي الإيراد."
+      }
+    ]
+  }
+}

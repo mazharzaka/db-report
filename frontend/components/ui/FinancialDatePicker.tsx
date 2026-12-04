@@ -50,10 +50,39 @@ const ymd = (d: Date): string => {
   return `${y}-${m}-${day}`;
 };
 
+const isValidCalendarDate = (
+  s: string,
+  minYear: number,
+  maxYear: number
+): { valid: boolean; reason?: string } => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    return { valid: false, reason: 'صيغة التاريخ يجب أن تكون YYYY-MM-DD' };
+  }
+  const [y, m, d] = s.split('-').map(Number);
+  if (y < minYear || y > maxYear) {
+    return { valid: false, reason: `السنة يجب أن تكون بين ${minYear} و ${maxYear}` };
+  }
+  if (m < 1 || m > 12) {
+    return { valid: false, reason: 'رقم الشهر غير صحيح' };
+  }
+  const dt = new Date(y, m - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) {
+    return { valid: false, reason: 'اليوم غير موجود في هذا الشهر' };
+  }
+  return { valid: true };
+};
+
 const parseDate = (s: string): Date => {
   if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return new Date();
   const [y, m, d] = s.split('-').map(Number);
-  return new Date(y, m - 1, d);
+  const dt = new Date(y, m - 1, d);
+  return Number.isNaN(dt.getTime()) ? new Date() : dt;
+};
+
+const addDaysToYmd = (dateStr: string, deltaDays: number): string => {
+  const dt = parseDate(dateStr);
+  dt.setDate(dt.getDate() + deltaDays);
+  return ymd(dt);
 };
 
 export function FinancialDatePicker({
@@ -70,19 +99,19 @@ export function FinancialDatePicker({
   // Active calendar popover: 'start' | 'end' | null
   const [activePicker, setActivePicker] = useState<'start' | 'end' | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const startInputRef = useRef<HTMLInputElement>(null);
+  const endInputRef = useRef<HTMLInputElement>(null);
 
   // Sector visual theme
   const theme = useMemo(() => getSectorTheme(sectorType), [sectorType]);
 
-  // Internal Draft State for Deferred Fetching (prevents premature re-renders/aborts)
+  // Internal Draft State for direct typing & popover selection
   const [draftStart, setDraftStart] = useState<string>(startDate);
   const [draftEnd, setDraftEnd] = useState<string>(endDate);
 
   // Validation Error Message
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  // Manual input field state
-  const [manualInput, setManualInput] = useState<string>('');
 
   // Month & Year state for the currently active calendar
   const [viewYear, setViewYear] = useState<number>(() => {
@@ -92,9 +121,13 @@ export function FinancialDatePicker({
     return parseDate(startDate || ymd(new Date())).getMonth();
   });
 
-  // Sync internal drafts whenever parent props change (if user is not actively editing)
+  // Sync internal drafts whenever parent props change (when not actively editing)
   useEffect(() => {
-    if (!activePicker) {
+    const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+    const isTypingInInputs =
+      activeEl === startInputRef.current || activeEl === endInputRef.current;
+
+    if (!activePicker && !isTypingInInputs) {
       setDraftStart(startDate);
       setDraftEnd(endDate);
       setErrorMessage(null);
@@ -103,32 +136,31 @@ export function FinancialDatePicker({
 
   // Update month & year view whenever the active picker opens or switches
   const updateCalendarView = (dateStr: string) => {
-    const d = parseDate(dateStr);
+    const check = isValidCalendarDate(dateStr, minYear, maxYear);
+    const d = check.valid ? parseDate(dateStr) : new Date();
     setViewYear(d.getFullYear());
     setViewMonth(d.getMonth());
-    setManualInput(dateStr);
   };
 
   const openPicker = (type: 'start' | 'end') => {
-    // Loading State Protection: Don't open if disabled and closed, but allow interaction once open
     if (disabled && !activePicker) return;
     setActivePicker(type);
     setErrorMessage(null);
     updateCalendarView(type === 'start' ? draftStart : draftEnd);
   };
 
-  // Click outside listener: commits the range if valid on blur/close
+  // Click outside or Escape listener
   useEffect(() => {
     if (!activePicker) return;
     const handleOutsideClick = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        // Deferred commit on close/blur if range is valid
-        if (draftStart && draftEnd && draftStart <= draftEnd) {
+        const sOk = isValidCalendarDate(draftStart, minYear, maxYear).valid;
+        const eOk = isValidCalendarDate(draftEnd, minYear, maxYear).valid;
+        if (sOk && eOk && draftStart <= draftEnd) {
           if (draftStart !== startDate || draftEnd !== endDate) {
             onChange(draftStart, draftEnd);
           }
-        } else if (draftStart > draftEnd) {
-          // Revert draft to valid prop state if invalid on blur
+        } else {
           setDraftStart(startDate);
           setDraftEnd(endDate);
         }
@@ -136,9 +168,19 @@ export function FinancialDatePicker({
         setErrorMessage(null);
       }
     };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setActivePicker(null);
+        setErrorMessage(null);
+      }
+    };
     document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, [activePicker, draftStart, draftEnd, startDate, endDate, onChange]);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [activePicker, draftStart, draftEnd, startDate, endDate, minYear, maxYear, onChange]);
 
   // Safe Year Increment / Decrement
   const decrementYear = (e: React.MouseEvent) => {
@@ -218,63 +260,169 @@ export function FinancialDatePicker({
     return days;
   }, [viewYear, viewMonth]);
 
-  // Handle Day Selection with Smart Auto-Focus & Deferred Fetching
+  // Direct Single-Click Day Selection: immediately commits the chosen boundary and closes
   const handleSelectDay = (dateStr: string) => {
     setErrorMessage(null);
 
     if (activePicker === 'start') {
-      // 1. Set Draft Start
+      const nextEnd = dateStr > draftEnd ? dateStr : draftEnd;
       setDraftStart(dateStr);
-
-      // Auto-adjust draftEnd if it is strictly before the new start date
-      let nextEnd = draftEnd;
-      if (dateStr > draftEnd) {
-        nextEnd = dateStr;
-        setDraftEnd(dateStr);
+      setDraftEnd(nextEnd);
+      setActivePicker(null);
+      if (dateStr !== startDate || nextEnd !== endDate) {
+        onChange(dateStr, nextEnd);
       }
-
-      // 2. SMART AUTO-FOCUS: Seamlessly transition to 'end' picker without closing!
-      setActivePicker('end');
-      updateCalendarView(nextEnd);
-
-      // 3. DEFERRED FETCHING: Do NOT trigger onChange here.
-      // Wait until end date is picked or user finishes interaction.
     } else if (activePicker === 'end') {
-      // Validation Check: End date cannot precede Start date
       if (dateStr < draftStart) {
         setErrorMessage('تاريخ النهاية لا يمكن أن يسبق تاريخ البداية');
         return;
       }
-
-      // 4. SELECTION COMPLETE: Commit both dates and close
       setDraftEnd(dateStr);
       setActivePicker(null);
-      setErrorMessage(null);
-
-      // Trigger the single deferred API fetch
-      onChange(draftStart, dateStr);
+      if (draftStart !== startDate || dateStr !== endDate) {
+        onChange(draftStart, dateStr);
+      }
     }
   };
 
-  // Handle Manual Input Typing
-  const handleManualInputChange = (val: string) => {
-    setManualInput(val);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) return;
-
-    if (activePicker === 'start') {
-      setDraftStart(val);
-      if (val > draftEnd) setDraftEnd(val);
-      setErrorMessage(null);
-      updateCalendarView(val);
-    } else if (activePicker === 'end') {
-      if (val < draftStart) {
-        setErrorMessage('تاريخ النهاية لا يمكن أن يسبق تاريخ البداية');
-      } else {
-        setDraftEnd(val);
-        setErrorMessage(null);
-        updateCalendarView(val);
-      }
+  // Direct Manual Typing in Start / End Inputs
+  const handleDirectInputChange = (field: 'start' | 'end', raw: string) => {
+    const cleaned = raw.replace(/[^\d-]/g, '').slice(0, 10);
+    if (field === 'start') {
+      setDraftStart(cleaned);
+    } else {
+      setDraftEnd(cleaned);
     }
+
+    if (cleaned.length < 10) {
+      setErrorMessage(null);
+      return;
+    }
+
+    const check = isValidCalendarDate(cleaned, minYear, maxYear);
+    if (!check.valid) {
+      setErrorMessage(check.reason || 'تاريخ غير صحيح');
+      return;
+    }
+
+    if (field === 'end' && cleaned < draftStart) {
+      setErrorMessage('تاريخ النهاية لا يمكن أن يسبق تاريخ البداية');
+      return;
+    }
+
+    setErrorMessage(null);
+    if (activePicker === field) {
+      updateCalendarView(cleaned);
+    }
+  };
+
+  // Commit manual input on Enter or Blur
+  const commitDirectInput = (field: 'start' | 'end', closePopover = false) => {
+    const val = (field === 'start' ? draftStart : draftEnd).trim();
+    const check = isValidCalendarDate(val, minYear, maxYear);
+
+    if (!check.valid) {
+      setErrorMessage(check.reason || 'صيغة التاريخ غير صحيحة (YYYY-MM-DD)');
+      if (field === 'start') setDraftStart(startDate);
+      else setDraftEnd(endDate);
+      return false;
+    }
+
+    if (field === 'start') {
+      const baseEnd = isValidCalendarDate(draftEnd, minYear, maxYear).valid ? draftEnd : endDate;
+      const nextEnd = val > baseEnd ? val : baseEnd;
+      setDraftStart(val);
+      setDraftEnd(nextEnd);
+      setErrorMessage(null);
+      if (closePopover) setActivePicker(null);
+      if (val !== startDate || nextEnd !== endDate) {
+        onChange(val, nextEnd);
+      }
+      return true;
+    } else {
+      const baseStart = isValidCalendarDate(draftStart, minYear, maxYear).valid ? draftStart : startDate;
+      if (val < baseStart) {
+        setErrorMessage('تاريخ النهاية لا يمكن أن يسبق تاريخ البداية');
+        setDraftEnd(endDate);
+        return false;
+      }
+      setDraftEnd(val);
+      setErrorMessage(null);
+      if (closePopover) setActivePicker(null);
+      if (baseStart !== startDate || val !== endDate) {
+        onChange(baseStart, val);
+      }
+      return true;
+    }
+  };
+
+  const handleDirectInputKeyDown = (
+    field: 'start' | 'end',
+    e: React.KeyboardEvent<HTMLInputElement>
+  ) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitDirectInput(field, true);
+    } else if (e.key === 'ArrowDown' && !activePicker) {
+      e.preventDefault();
+      openPicker(field);
+    }
+  };
+
+  const handleDirectInputBlur = (
+    field: 'start' | 'end',
+    e: React.FocusEvent<HTMLInputElement>
+  ) => {
+    // Do not revert/commit if focus moved to another element inside this picker (e.g., calendar button or day)
+    if (e.relatedTarget && containerRef.current?.contains(e.relatedTarget as Node)) {
+      return;
+    }
+    commitDirectInput(field, false);
+  };
+
+  // Keyboard arrow navigation inside the calendar days grid (RTL: Left = +1 day, Right = -1 day)
+  const handleGridDayKeyDown = (
+    dateStr: string,
+    e: React.KeyboardEvent<HTMLButtonElement>
+  ) => {
+    let delta = 0;
+    if (e.key === 'ArrowLeft') delta = 1;
+    else if (e.key === 'ArrowRight') delta = -1;
+    else if (e.key === 'ArrowDown') delta = 7;
+    else if (e.key === 'ArrowUp') delta = -7;
+    else return;
+
+    e.preventDefault();
+    const nextDateStr = addDaysToYmd(dateStr, delta);
+    if (activePicker === 'end' && nextDateStr < draftStart) return;
+
+    const nextDate = parseDate(nextDateStr);
+    if (nextDate.getFullYear() < minYear || nextDate.getFullYear() > maxYear) return;
+
+    if (nextDate.getFullYear() !== viewYear || nextDate.getMonth() !== viewMonth) {
+      setViewYear(nextDate.getFullYear());
+      setViewMonth(nextDate.getMonth());
+    }
+
+    requestAnimationFrame(() => {
+      const btn = gridRef.current?.querySelector<HTMLButtonElement>(
+        `button[data-date="${nextDateStr}"]`
+      );
+      btn?.focus();
+    });
+  };
+
+  // Compact Quick Shortcuts inside Popover for the active boundary
+  const applyBoundaryShortcut = (shortcut: 'today' | 'month_start' | 'month_end') => {
+    let target = '';
+    if (shortcut === 'today') {
+      target = ymd(new Date());
+    } else if (shortcut === 'month_start') {
+      target = ymd(new Date(viewYear, viewMonth, 1));
+    } else {
+      target = ymd(new Date(viewYear, viewMonth + 1, 0));
+    }
+    handleSelectDay(target);
   };
 
   // Quick Preset Handlers (Instant Complete Range)
@@ -382,48 +530,93 @@ export function FinancialDatePicker({
         </div>
       )}
 
-      {/* Date Range Inputs: High-contrast, large-text boxes optimized for older demographic (50+ years) */}
-      <div className="flex items-center gap-2.5">
-        {/* 2nd: Input 1: Start Date (من تاريخ) */}
-        <div className="relative">
-          <button
-            type="button"
-            disabled={isTriggerDisabled}
-            onClick={() => (activePicker === 'start' ? setActivePicker(null) : openPicker('start'))}
-            className={`flex items-center gap-2.5 rounded-lg border-2 px-3.5 py-2 font-mono transition shadow-sm ${activePicker === 'start'
-                  ? theme.calendarActiveTrigger
-                  : 'border-slate-300 bg-white text-slate-900 hover:border-slate-400 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:border-zinc-500'
-              } disabled:opacity-50 disabled:cursor-not-allowed`}
+      {/* Date Range Inputs: Direct manual typing + calendar trigger, high-contrast */}
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-2.5">
+          {/* Input 1: Start Date (من تاريخ) */}
+          <div
+            className={`flex items-center gap-2 rounded-lg border-2 px-3 py-1.5 font-mono transition shadow-sm ${activePicker === 'start'
+                ? theme.calendarActiveTrigger
+                : 'border-slate-300 bg-white text-slate-900 focus-within:border-slate-500 hover:border-slate-400 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:border-zinc-500'
+              } ${isTriggerDisabled ? 'opacity-50 cursor-not-allowed' : ''}`}
           >
-            <CalendarIcon className={`h-4 w-4 ${theme.calendarAccentText} shrink-0`} />
-            <span className="font-sans text-sm font-bold text-slate-700 dark:text-zinc-300">من :</span>
-            <span className="tabular-nums tracking-tight font-extrabold text-sm sm:text-base text-slate-900 dark:text-white" dir="ltr">
-              {activePicker ? draftStart : startDate}
-            </span>
-          </button>
+            <button
+              type="button"
+              disabled={isTriggerDisabled}
+              onClick={() => (activePicker === 'start' ? setActivePicker(null) : openPicker('start'))}
+              title="فتح تقويم تاريخ البداية"
+              aria-label="فتح تقويم تاريخ البداية"
+              className="rounded p-0.5 transition hover:bg-slate-100 dark:hover:bg-zinc-800 disabled:cursor-not-allowed"
+            >
+              <CalendarIcon className={`h-4 w-4 ${theme.calendarAccentText} shrink-0`} />
+            </button>
+            <span className="font-sans text-sm font-bold text-slate-700 dark:text-zinc-300 select-none">من :</span>
+            <input
+              ref={startInputRef}
+              type="text"
+              inputMode="numeric"
+              dir="ltr"
+              maxLength={10}
+              disabled={isTriggerDisabled}
+              value={draftStart}
+              onChange={(e) => handleDirectInputChange('start', e.target.value)}
+              onKeyDown={(e) => handleDirectInputKeyDown('start', e)}
+              onBlur={(e) => handleDirectInputBlur('start', e)}
+              placeholder="YYYY-MM-DD"
+              aria-label="تاريخ البداية"
+              className="w-[6.5rem] bg-transparent tabular-nums tracking-tight font-extrabold text-sm sm:text-base text-slate-900 dark:text-white outline-none placeholder:text-slate-400 dark:placeholder:text-zinc-600 disabled:cursor-not-allowed"
+            />
+          </div>
+
+          {/* Arrow Separator Icon (Highly visible, distinct arrow in RTL layout) */}
+          <ArrowLeft className="w-5 h-5 text-slate-500 dark:text-zinc-400 select-none shrink-0" strokeWidth={2.5} />
+
+          {/* Input 2: End Date (إلى تاريخ) */}
+          <div
+            className={`flex items-center gap-2 rounded-lg border-2 px-3 py-1.5 font-mono transition shadow-sm ${activePicker === 'end'
+                ? theme.calendarActiveTrigger
+                : 'border-slate-300 bg-white text-slate-900 focus-within:border-slate-500 hover:border-slate-400 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:border-zinc-500'
+              } ${isTriggerDisabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+          >
+            <button
+              type="button"
+              disabled={isTriggerDisabled}
+              onClick={() => (activePicker === 'end' ? setActivePicker(null) : openPicker('end'))}
+              title="فتح تقويم تاريخ النهاية"
+              aria-label="فتح تقويم تاريخ النهاية"
+              className="rounded p-0.5 transition hover:bg-slate-100 dark:hover:bg-zinc-800 disabled:cursor-not-allowed"
+            >
+              <CalendarIcon className={`h-4 w-4 ${theme.calendarAccentText} shrink-0`} />
+            </button>
+            <span className="font-sans text-sm font-bold text-slate-700 dark:text-zinc-300 select-none">إلى :</span>
+            <input
+              ref={endInputRef}
+              type="text"
+              inputMode="numeric"
+              dir="ltr"
+              maxLength={10}
+              disabled={isTriggerDisabled}
+              value={draftEnd}
+              onChange={(e) => handleDirectInputChange('end', e.target.value)}
+              onKeyDown={(e) => handleDirectInputKeyDown('end', e)}
+              onBlur={(e) => handleDirectInputBlur('end', e)}
+              placeholder="YYYY-MM-DD"
+              aria-label="تاريخ النهاية"
+              className="w-[6.5rem] bg-transparent tabular-nums tracking-tight font-extrabold text-sm sm:text-base text-slate-900 dark:text-white outline-none placeholder:text-slate-400 dark:placeholder:text-zinc-600 disabled:cursor-not-allowed"
+            />
+          </div>
         </div>
 
-        {/* 3rd: Arrow Separator Icon (Highly visible, distinct arrow in RTL layout) */}
-        <ArrowLeft className="w-5 h-5 text-slate-500 dark:text-zinc-400 select-none shrink-0" strokeWidth={2.5} />
-
-        {/* 4th: Input 2: End Date (إلى تاريخ) */}
-        <div className="relative">
-          <button
-            type="button"
-            disabled={isTriggerDisabled}
-            onClick={() => (activePicker === 'end' ? setActivePicker(null) : openPicker('end'))}
-            className={`flex items-center gap-2.5 rounded-lg border-2 px-3.5 py-2 font-mono transition shadow-sm ${activePicker === 'end'
-                  ? theme.calendarActiveTrigger
-                  : 'border-slate-300 bg-white text-slate-900 hover:border-slate-400 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:border-zinc-500'
-              } disabled:opacity-50 disabled:cursor-not-allowed`}
+        {/* Inline Validation Feedback when typing directly with popover closed */}
+        {!activePicker && errorMessage && (
+          <div
+            role="alert"
+            className="flex items-center gap-1.5 text-[11px] font-bold text-red-600 dark:text-red-400"
           >
-            <CalendarIcon className={`h-4 w-4 ${theme.calendarAccentText} shrink-0`} />
-            <span className="font-sans text-sm font-bold text-slate-700 dark:text-zinc-300">إلى :</span>
-            <span className="tabular-nums tracking-tight font-extrabold text-sm sm:text-base text-slate-900 dark:text-white" dir="ltr">
-              {activePicker ? draftEnd : endDate}
-            </span>
-          </button>
-        </div>
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+            <span>{errorMessage}</span>
+          </div>
+        )}
       </div>
 
       {/* Popover Calendar */}
@@ -435,20 +628,20 @@ export function FinancialDatePicker({
           {/* Header Indicating EXACT Active Boundary & Step Hint */}
           <div className="mb-2.5 flex items-center justify-between border-b border-slate-100 pb-2 dark:border-white/5">
             <div className="flex items-center gap-1.5">
-                <span className={`flex h-5 w-5 items-center justify-center rounded-full ${theme.calendarIconBg}`}>
-                  <CalendarDays className="h-3 w-3" />
-                </span>
-                <span className="text-xs font-bold text-slate-900 dark:text-white">
-                  {activePicker === 'start' ? (
-                    <span>
-                      تحديد تاريخ البداية <span className={`${theme.calendarAccentText} font-extrabold`}>(من)</span>
-                    </span>
-                  ) : (
-                    <span>
-                      تحديد تاريخ النهاية <span className={`${theme.calendarAccentText} font-extrabold`}>(إلى)</span>
-                    </span>
-                  )}
-                </span>
+              <span className={`flex h-5 w-5 items-center justify-center rounded-full ${theme.calendarIconBg}`}>
+                <CalendarDays className="h-3 w-3" />
+              </span>
+              <span className="text-xs font-bold text-slate-900 dark:text-white">
+                {activePicker === 'start' ? (
+                  <span>
+                    تحديد تاريخ البداية <span className={`${theme.calendarAccentText} font-extrabold`}>(من)</span>
+                  </span>
+                ) : (
+                  <span>
+                    تحديد تاريخ النهاية <span className={`${theme.calendarAccentText} font-extrabold`}>(إلى)</span>
+                  </span>
+                )}
+              </span>
             </div>
             <button
               type="button"
@@ -560,7 +753,7 @@ export function FinancialDatePicker({
           </div>
 
           {/* Days Grid */}
-          <div className="grid grid-cols-7 gap-1 text-center">
+          <div ref={gridRef} className="grid grid-cols-7 gap-1 text-center">
             {calendarDays.map((cell, idx) => {
               const isSelected =
                 activePicker === 'start'
@@ -599,9 +792,11 @@ export function FinancialDatePicker({
                 <button
                   key={idx}
                   type="button"
+                  data-date={cell.dateStr}
                   disabled={isImpossibleDate}
                   onClick={() => handleSelectDay(cell.dateStr)}
-                  className={`h-7 w-full rounded-lg text-xs font-mono transition flex items-center justify-center relative ${cellStyle}`}
+                  onKeyDown={(e) => handleGridDayKeyDown(cell.dateStr, e)}
+                  className={`h-7 w-full rounded-lg text-xs font-mono transition flex items-center justify-center relative focus:outline-none focus:ring-2 focus:ring-slate-400 dark:focus:ring-zinc-500 ${cellStyle}`}
                 >
                   {cell.dayNum}
                   {isTodayCell && !isSelected && (
@@ -612,16 +807,29 @@ export function FinancialDatePicker({
             })}
           </div>
 
-          {/* Manual Input Field (For manual typing with validation) */}
-          <div className="mt-2.5 flex items-center justify-between gap-1.5 border-t border-slate-100 pt-2 text-[11px] dark:border-white/5" dir="ltr">
-            <span className="text-slate-500 dark:text-zinc-400 font-sans">كتابة يدوية:</span>
-            <input
-              type="text"
-              value={manualInput}
-              onChange={(e) => handleManualInputChange(e.target.value)}
-              placeholder="YYYY-MM-DD"
-              className={`w-28 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] text-slate-800 outline-none ${theme.calendarFocusRing} dark:border-white/10 dark:bg-[#09090b] dark:text-zinc-200`}
-            />
+          {/* Simple Quick Shortcuts for the active boundary */}
+          <div className="mt-2.5 flex items-center justify-between gap-1.5 border-t border-slate-100 pt-2 dark:border-white/5">
+            <button
+              type="button"
+              onClick={() => applyBoundaryShortcut('today')}
+              className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 transition hover:bg-slate-100 dark:border-white/10 dark:bg-[#09090b] dark:text-zinc-300 dark:hover:bg-white/5"
+            >
+              اليوم
+            </button>
+            <button
+              type="button"
+              onClick={() => applyBoundaryShortcut('month_start')}
+              className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 transition hover:bg-slate-100 dark:border-white/10 dark:bg-[#09090b] dark:text-zinc-300 dark:hover:bg-white/5"
+            >
+              أول الشهر
+            </button>
+            <button
+              type="button"
+              onClick={() => applyBoundaryShortcut('month_end')}
+              className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 transition hover:bg-slate-100 dark:border-white/10 dark:bg-[#09090b] dark:text-zinc-300 dark:hover:bg-white/5"
+            >
+              آخر الشهر
+            </button>
           </div>
 
           {/* Current Selection Footnote */}
