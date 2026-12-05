@@ -17,6 +17,7 @@ import {
   Layers,
   LogOut,
   Handshake,
+  Scale,
 } from 'lucide-react';
 import { SECTORS_LIST, SectorConfig, SECTOR_ICONS } from '@/config/sectorsConfig';
 
@@ -255,6 +256,57 @@ export function Sidebar() {
                         }`}
                       >
                         Sharing
+                      </span>
+                    </div>
+                  )}
+                </Link>
+              );
+            })()}
+          </div>
+
+          {/* مطابقة الألعاب الكبرى يوم بيوم (Prototype) */}
+          <div className="pt-2">
+            {!isCollapsed && (
+              <div className="px-2 pb-1.5 text-[11px] font-bold text-slate-400 dark:text-zinc-500">
+                التسويات والمطابقة
+              </div>
+            )}
+            {(() => {
+              const isReconActive = normalize(pathname || '') === '/reports/rides-reconciliation';
+              return (
+                <Link
+                  href="/reports/rides-reconciliation"
+                  title="مطابقة الألعاب الكبرى"
+                  className={`group relative flex items-center rounded-xl transition-all duration-200 ${
+                    isCollapsed ? 'justify-center h-11 w-11 mx-auto' : 'gap-3 px-3 py-2.5 text-sm'
+                  } ${
+                    isReconActive
+                      ? 'bg-orange-600 text-white shadow-lg shadow-orange-500/35 ring-1 ring-orange-400/50 font-bold'
+                      : 'font-semibold text-slate-600 hover:bg-orange-50/70 hover:text-orange-800 dark:text-zinc-400 dark:hover:bg-orange-950/30 dark:hover:text-orange-300'
+                  }`}
+                >
+                  <div
+                    className={`flex ${isCollapsed ? 'h-full w-full' : 'h-9 w-9'} shrink-0 items-center justify-center rounded-lg transition-colors ${
+                      isReconActive
+                        ? isCollapsed
+                          ? 'bg-transparent text-inherit'
+                          : 'bg-white/20 text-white'
+                        : 'bg-orange-50 text-orange-600 group-hover:bg-orange-100 dark:bg-orange-950/40 dark:text-orange-400'
+                    }`}
+                  >
+                    <Scale className="h-5 w-5" />
+                  </div>
+                  {!isCollapsed && (
+                    <div className="flex flex-1 items-center justify-between overflow-hidden">
+                      <span className="truncate text-sm font-bold">مطابقة الألعاب الكبرى</span>
+                      <span
+                        className={`font-mono text-[10px] font-semibold rounded-md px-1.5 py-0.5 tracking-tight ${
+                          isReconActive
+                            ? 'bg-white/20 text-white'
+                            : 'bg-orange-50 text-orange-700 dark:bg-orange-950/50 dark:text-orange-300'
+                        }`}
+                      >
+                        Beta
                       </span>
                     </div>
                   )}

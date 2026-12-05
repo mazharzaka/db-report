@@ -9,6 +9,10 @@ import { rbacPlaceholder } from "../middlewares/rbacPlaceholder.js";
 import { exportCaravanExcel } from "../controllers/exportController.js";
 import { handleSharingReport } from "../controllers/sharingController.js";
 import {
+  handleMajorRidesCatalog,
+  handleMajorRidesCompare,
+} from "../controllers/majorRidesReconciliationController.js";
+import {
   handleHealthCheck,
   handleSectorBranches,
   handleCaravanReport,
@@ -67,5 +71,9 @@ router.get(
 
 // 7. الأنشطة المشتركة والاستحقاقات (شيرنج / Accruals) — معزول عن القطاعات (1-6)
 router.get("/api/reports/sharing", viewerAccess, handleSharingReport);
+
+// 8. مطابقة الألعاب الكبرى يوم بيوم (Major Rides Day-by-Day Reconciliation) — معزول عن القطاعات (1-6)
+router.get("/api/reports/rides-reconciliation/catalog", viewerAccess, handleMajorRidesCatalog);
+router.post("/api/reports/rides-reconciliation/compare", viewerAccess, handleMajorRidesCompare);
 
 export default router;
