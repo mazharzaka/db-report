@@ -85,6 +85,7 @@ export interface RetailWorkbookParseResult {
 export interface SettlementSheetRow {
   id: string;
   date: string;
+  rideColumn?: string;
   systemTotal: number;
   manualTotal: number;
   difference: number;
@@ -95,6 +96,7 @@ export interface SettlementSheetRow {
   quantity: number;
   unitPrice: number;
   total: number;
+  payType?: string;
   suggestionNote?: string;
   isSuggestion?: boolean;
   reviewStatus?: 'draft_review' | 'approved';
@@ -929,94 +931,169 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
   const s3HeaderRow = wsSettlement.addRow(s3Headers);
   applyHeaderRowStyle(s3HeaderRow, excelTheme.headerFill, 32);
 
-  // توليد صفوف تسوية مضغوطة تبدأ من الصف 2 (Row 2, 3, 4...) وتسحب أي فرق غير صفري بالترتيب مباشرة
-  const compactRowCount = totalPairs > 0 ? Math.min(100, totalPairs) : 0;
-  for (let i = 0; i < compactRowCount; i++) {
-    const excelRowNum = 2 + i;
-    const rankExpr = `ROW()-1`;
+  // إذا وُجدت صفوف تسوية محسوبة (مثل الفروق متعددة الفئات السعرية)، تُعرض متراصة من الصف 2 مع المعادلات الحية؛ وإلا تُستخدم صفوف مراقبة الفروق الحية
+  let s3LastDataRow = 1;
+  if (settlementRows.length > 0) {
+    settlementRows.forEach((sr, idx) => {
+      const excelRowNum = 2 + idx;
+      const isEgpRow = sr.unitCode === 'EGP' || sr.itemCode === 'EGP';
+      const qtyFormula = `IF($C${excelRowNum}="","",IF($I${excelRowNum}<=0,0,TRUNC($C${excelRowNum}/$I${excelRowNum})))`;
+      const totalFormula = `IF($C${excelRowNum}="","",$H${excelRowNum}*$I${excelRowNum})`;
+      const notesFormula = `IF($C${excelRowNum}="","",IF($I${excelRowNum}<=0,"يرجى تحديد السعر",IF(MOD(ABS($C${excelRowNum}),$I${excelRowNum})=0,"مقفل بالكامل","متبقي "&ROUND(MOD(ABS($C${excelRowNum}),$I${excelRowNum}),2)&" جنيه")))`;
+      const priceCellVal =
+        hasCatalogData && !isEgpRow
+          ? {
+              formula: `IFERROR(INDEX('${catalogSheetName}'!$E$2:$E$${catEndRow},MATCH($E${excelRowNum},'${catalogSheetName}'!$A$2:$A$${catEndRow},0)),${sr.unitPrice})`,
+              result: sr.unitPrice,
+            }
+          : sr.unitPrice;
+      const codeCellVal =
+        hasCatalogData && !isEgpRow
+          ? {
+              formula: `IFERROR(INDEX('${catalogSheetName}'!$B$2:$B$${catEndRow},MATCH($E${excelRowNum},'${catalogSheetName}'!$A$2:$A$${catEndRow},0)),"${escFormulaStr(sr.itemCode)}")`,
+              result: sr.itemCode,
+            }
+          : sr.itemCode;
 
-    const dateFormula = `IFERROR(INDEX('${trackerSheetName}'!$A$2:$A$${trackerLastRow},MATCH(${rankExpr},'${trackerSheetName}'!$D$2:$D$${trackerLastRow},0)),"")`;
-    const rideFormula = `IFERROR(INDEX('${trackerSheetName}'!$B$2:$B$${trackerLastRow},MATCH(${rankExpr},'${trackerSheetName}'!$D$2:$D$${trackerLastRow},0)),"")`;
-    const varianceFormula = `IFERROR(INDEX('${trackerSheetName}'!$C$2:$C$${trackerLastRow},MATCH(${rankExpr},'${trackerSheetName}'!$D$2:$D$${trackerLastRow},0)),"")`;
+      const row = wsSettlement.addRow([
+        formatDateDisplay(sr.date),
+        sr.rideColumn || '',
+        sr.difference,
+        codeCellVal,
+        sr.itemName,
+        sr.unitCode || '1',
+        sr.unitName || 'تذكرة',
+        { formula: qtyFormula, result: sr.quantity },
+        priceCellVal,
+        { formula: totalFormula, result: sr.total },
+        { formula: notesFormula, result: sr.suggestionNote || '' },
+        sr.payType || 'كاش',
+      ]);
+      row.height = 22;
 
-    const itemNameFormula = hasCatalogData
-      ? `IF($C${excelRowNum}="","",IFERROR(INDEX('${catalogSheetName}'!$A$2:$A$${catEndRow},MATCH($B${excelRowNum},'${catalogSheetName}'!$F$2:$F$${catEndRow},0)),""))`
-      : `IF($C${excelRowNum}="","","")`;
-
-    const itemCodeFormula = hasCatalogData
-      ? `IF($C${excelRowNum}="","",IFERROR(INDEX('${catalogSheetName}'!$B$2:$B$${catEndRow},MATCH($E${excelRowNum},'${catalogSheetName}'!$A$2:$A$${catEndRow},0)),""))`
-      : `IF($C${excelRowNum}="","","")`;
-
-    const unitCodeFormula = hasCatalogData
-      ? `IF($C${excelRowNum}="","",IFERROR(INDEX('${catalogSheetName}'!$C$2:$C$${catEndRow},MATCH($E${excelRowNum},'${catalogSheetName}'!$A$2:$A$${catEndRow},0)),"1"))`
-      : `IF($C${excelRowNum}="","","1")`;
-
-    const unitNameFormula = hasCatalogData
-      ? `IF($C${excelRowNum}="","",IFERROR(INDEX('${catalogSheetName}'!$D$2:$D$${catEndRow},MATCH($E${excelRowNum},'${catalogSheetName}'!$A$2:$A$${catEndRow},0)),"تذكرة"))`
-      : `IF($C${excelRowNum}="","","تذكرة")`;
-
-    const unitPriceFormula = hasCatalogData
-      ? `IF($C${excelRowNum}="","",IFERROR(INDEX('${catalogSheetName}'!$E$2:$E$${catEndRow},MATCH($E${excelRowNum},'${catalogSheetName}'!$A$2:$A$${catEndRow},0)),0))`
-      : `IF($C${excelRowNum}="","",0)`;
-
-    const qtyFormula = `IF($C${excelRowNum}="","",IF($I${excelRowNum}<=0,0,TRUNC($C${excelRowNum}/$I${excelRowNum})))`;
-    const totalFormula = `IF($C${excelRowNum}="","",$H${excelRowNum}*$I${excelRowNum})`;
-    const notesFormula = `IF($C${excelRowNum}="","",IF($I${excelRowNum}<=0,"يرجى تحديد السعر",IF(MOD(ABS($C${excelRowNum}),$I${excelRowNum})=0,"مقفل بالكامل","متبقي "&ROUND(MOD(ABS($C${excelRowNum}),$I${excelRowNum}),2)&" جنيه")))`;
-    const payTypeFormula = hasCatalogData
-      ? `IF($C${excelRowNum}="","",IFERROR(INDEX('${catalogSheetName}'!$G$2:$G$${catEndRow},MATCH($E${excelRowNum},'${catalogSheetName}'!$A$2:$A$${catEndRow},0)),"كاش"))`
-      : `IF($C${excelRowNum}="","","كاش")`;
-
-    const row = wsSettlement.addRow([
-      { formula: dateFormula, result: '' },
-      { formula: rideFormula, result: '' },
-      { formula: varianceFormula, result: '' },
-      { formula: itemCodeFormula, result: '' },
-      { formula: itemNameFormula, result: '' },
-      { formula: unitCodeFormula, result: '' },
-      { formula: unitNameFormula, result: '' },
-      { formula: qtyFormula, result: '' },
-      { formula: unitPriceFormula, result: '' },
-      { formula: totalFormula, result: '' },
-      { formula: notesFormula, result: '' },
-      { formula: payTypeFormula, result: '' },
-    ]);
-    row.height = 22;
-
-    if (hasCatalogData) {
-      row.getCell(5).dataValidation = {
+      if (hasCatalogData && sr.rideColumn) {
+        row.getCell(5).dataValidation = {
+          type: 'list',
+          allowBlank: true,
+          formulae: [
+            `OFFSET('${catalogSheetName}'!$A$2,MATCH(B${excelRowNum},'${catalogSheetName}'!$F$2:$F$${catEndRow},0)-1,0,COUNTIF('${catalogSheetName}'!$F$2:$F$${catEndRow},B${excelRowNum}),1)`,
+          ],
+        };
+      }
+      row.getCell(12).dataValidation = {
         type: 'list',
         allowBlank: true,
-        formulae: [
-          `OFFSET('${catalogSheetName}'!$A$2,MATCH(B${excelRowNum},'${catalogSheetName}'!$F$2:$F$${catEndRow},0)-1,0,COUNTIF('${catalogSheetName}'!$F$2:$F$${catEndRow},B${excelRowNum}),1)`,
-        ],
+        formulae: ['"كاش,فيزا,C/L,ديبوزيت,كوبون"'],
       };
-    }
-    row.getCell(12).dataValidation = {
-      type: 'list',
-      allowBlank: true,
-      formulae: ['"كاش,فيزا,C/L,ديبوزيت,كوبون"'],
-    };
 
-    row.eachCell((cell, colNumber) => {
-      cell.font = {
-        name: 'Times New Roman',
-        size: 11,
-        bold: colNumber === 3 || colNumber === 10,
-      };
-      if (colNumber === 3) {
-        cell.numFmt = '#,##0.00;-#,##0.00;""';
-        cell.alignment = { horizontal: 'right', vertical: 'middle' };
-      } else if (colNumber >= 8 && colNumber <= 10) {
-        cell.numFmt = '#,##0.00';
-        cell.alignment = { horizontal: 'right', vertical: 'middle' };
-      } else {
-        cell.alignment = { horizontal: 'center', vertical: 'middle' };
-      }
-      cell.border = THIN_BLACK_BORDER;
+      row.eachCell((cell, colNumber) => {
+        cell.font = {
+          name: 'Times New Roman',
+          size: 11,
+          bold: colNumber === 3 || colNumber === 10,
+        };
+        if (colNumber === 3) {
+          cell.numFmt = '#,##0.00;-#,##0.00;""';
+          cell.alignment = { horizontal: 'right', vertical: 'middle' };
+        } else if (colNumber >= 8 && colNumber <= 10) {
+          cell.numFmt = '#,##0.00';
+          cell.alignment = { horizontal: 'right', vertical: 'middle' };
+        } else {
+          cell.alignment = { horizontal: 'center', vertical: 'middle' };
+        }
+        cell.border = THIN_BLACK_BORDER;
+      });
     });
-  }
+    s3LastDataRow = 1 + settlementRows.length;
+  } else {
+    // توليد صفوف تسوية مضغوطة تبدأ من الصف 2 (Row 2, 3, 4...) وتسحب أي فرق غير صفري بالترتيب مباشرة
+    const compactRowCount = totalPairs > 0 ? Math.min(100, totalPairs) : 0;
+    for (let i = 0; i < compactRowCount; i++) {
+      const excelRowNum = 2 + i;
+      const rankExpr = `ROW()-1`;
 
-  const s3LastDataRow = 1 + compactRowCount;
+      const dateFormula = `IFERROR(INDEX('${trackerSheetName}'!$A$2:$A$${trackerLastRow},MATCH(${rankExpr},'${trackerSheetName}'!$D$2:$D$${trackerLastRow},0)),"")`;
+      const rideFormula = `IFERROR(INDEX('${trackerSheetName}'!$B$2:$B$${trackerLastRow},MATCH(${rankExpr},'${trackerSheetName}'!$D$2:$D$${trackerLastRow},0)),"")`;
+      const varianceFormula = `IFERROR(INDEX('${trackerSheetName}'!$C$2:$C$${trackerLastRow},MATCH(${rankExpr},'${trackerSheetName}'!$D$2:$D$${trackerLastRow},0)),"")`;
+
+      const itemNameFormula = hasCatalogData
+        ? `IF($C${excelRowNum}="","",IFERROR(INDEX('${catalogSheetName}'!$A$2:$A$${catEndRow},MATCH($B${excelRowNum},'${catalogSheetName}'!$F$2:$F$${catEndRow},0)),""))`
+        : `IF($C${excelRowNum}="","","")`;
+
+      const itemCodeFormula = hasCatalogData
+        ? `IF($C${excelRowNum}="","",IFERROR(INDEX('${catalogSheetName}'!$B$2:$B$${catEndRow},MATCH($E${excelRowNum},'${catalogSheetName}'!$A$2:$A$${catEndRow},0)),""))`
+        : `IF($C${excelRowNum}="","","")`;
+
+      const unitCodeFormula = hasCatalogData
+        ? `IF($C${excelRowNum}="","",IFERROR(INDEX('${catalogSheetName}'!$C$2:$C$${catEndRow},MATCH($E${excelRowNum},'${catalogSheetName}'!$A$2:$A$${catEndRow},0)),"1"))`
+        : `IF($C${excelRowNum}="","","1")`;
+
+      const unitNameFormula = hasCatalogData
+        ? `IF($C${excelRowNum}="","",IFERROR(INDEX('${catalogSheetName}'!$D$2:$D$${catEndRow},MATCH($E${excelRowNum},'${catalogSheetName}'!$A$2:$A$${catEndRow},0)),"تذكرة"))`
+        : `IF($C${excelRowNum}="","","تذكرة")`;
+
+      const unitPriceFormula = hasCatalogData
+        ? `IF($C${excelRowNum}="","",IFERROR(INDEX('${catalogSheetName}'!$E$2:$E$${catEndRow},MATCH($E${excelRowNum},'${catalogSheetName}'!$A$2:$A$${catEndRow},0)),0))`
+        : `IF($C${excelRowNum}="","",0)`;
+
+      const qtyFormula = `IF($C${excelRowNum}="","",IF($I${excelRowNum}<=0,0,TRUNC($C${excelRowNum}/$I${excelRowNum})))`;
+      const totalFormula = `IF($C${excelRowNum}="","",$H${excelRowNum}*$I${excelRowNum})`;
+      const notesFormula = `IF($C${excelRowNum}="","",IF($I${excelRowNum}<=0,"يرجى تحديد السعر",IF(MOD(ABS($C${excelRowNum}),$I${excelRowNum})=0,"مقفل بالكامل","متبقي "&ROUND(MOD(ABS($C${excelRowNum}),$I${excelRowNum}),2)&" جنيه")))`;
+      const payTypeFormula = hasCatalogData
+        ? `IF($C${excelRowNum}="","",IFERROR(INDEX('${catalogSheetName}'!$G$2:$G$${catEndRow},MATCH($E${excelRowNum},'${catalogSheetName}'!$A$2:$A$${catEndRow},0)),"كاش"))`
+        : `IF($C${excelRowNum}="","","كاش")`;
+
+      const row = wsSettlement.addRow([
+        { formula: dateFormula, result: '' },
+        { formula: rideFormula, result: '' },
+        { formula: varianceFormula, result: '' },
+        { formula: itemCodeFormula, result: '' },
+        { formula: itemNameFormula, result: '' },
+        { formula: unitCodeFormula, result: '' },
+        { formula: unitNameFormula, result: '' },
+        { formula: qtyFormula, result: '' },
+        { formula: unitPriceFormula, result: '' },
+        { formula: totalFormula, result: '' },
+        { formula: notesFormula, result: '' },
+        { formula: payTypeFormula, result: '' },
+      ]);
+      row.height = 22;
+
+      if (hasCatalogData) {
+        row.getCell(5).dataValidation = {
+          type: 'list',
+          allowBlank: true,
+          formulae: [
+            `OFFSET('${catalogSheetName}'!$A$2,MATCH(B${excelRowNum},'${catalogSheetName}'!$F$2:$F$${catEndRow},0)-1,0,COUNTIF('${catalogSheetName}'!$F$2:$F$${catEndRow},B${excelRowNum}),1)`,
+          ],
+        };
+      }
+      row.getCell(12).dataValidation = {
+        type: 'list',
+        allowBlank: true,
+        formulae: ['"كاش,فيزا,C/L,ديبوزيت,كوبون"'],
+      };
+
+      row.eachCell((cell, colNumber) => {
+        cell.font = {
+          name: 'Times New Roman',
+          size: 11,
+          bold: colNumber === 3 || colNumber === 10,
+        };
+        if (colNumber === 3) {
+          cell.numFmt = '#,##0.00;-#,##0.00;""';
+          cell.alignment = { horizontal: 'right', vertical: 'middle' };
+        } else if (colNumber >= 8 && colNumber <= 10) {
+          cell.numFmt = '#,##0.00';
+          cell.alignment = { horizontal: 'right', vertical: 'middle' };
+        } else {
+          cell.alignment = { horizontal: 'center', vertical: 'middle' };
+        }
+        cell.border = THIN_BLACK_BORDER;
+      });
+    }
+    s3LastDataRow = 1 + compactRowCount;
+  }
   if (s3LastDataRow >= 2) {
     wsSettlement.autoFilter = {
       from: { row: 1, column: 1 },
