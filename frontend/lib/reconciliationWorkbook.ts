@@ -25,6 +25,7 @@ export interface ManualInputEntry {
 export interface SystemBreakdownRow {
   date: string;
   rides: Record<string, number>;
+  rideFormulas?: Record<string, string>;
   totalRev: number;
   cash: number;
   visa: number;
@@ -52,6 +53,33 @@ export interface CatalogItemEntry {
   unitCode: string;
   unitName: string;
   unitPrice: number;
+  soldQty?: number;
+  defaultPayType?: string;
+}
+
+export interface RetailPaidRidesDayRow {
+  date: string;
+  rides: Record<string, number>;
+  cash: number;
+  cl: number;
+  visa: number;
+  deposit: number;
+  total: number;
+}
+
+export interface RetailChargeDayRow {
+  date: string;
+  rideCharges: Record<string, { cl: number; deposit: number; visa: number }>;
+  totalCl: number;
+  totalDeposit: number;
+  totalVisa: number;
+  grandTotal: number;
+}
+
+export interface RetailWorkbookParseResult {
+  paidRidesRows: RetailPaidRidesDayRow[];
+  chargeRows: RetailChargeDayRow[];
+  manualEntries: ManualInputEntry[];
 }
 
 export interface SettlementSheetRow {
@@ -263,6 +291,120 @@ export async function parseManualWorkbookBuffer(
   return { entries: parsed, sheetName: targetSheet.name };
 }
 
+/**
+ * قراءة وتحليل شيتات Retail (`Paid Rides` و `P_ Rides Charge`) من ملف .xlsx لتحويلها إلى صفوف مطابقة يومية وتفصيل قنوات الدفع.
+ */
+export async function parseRetailWorkbookBuffer(
+  buffer: ArrayBuffer,
+  options: { fallbackYear?: number } = {}
+): Promise<RetailWorkbookParseResult> {
+  const { fallbackYear = 2026 } = options;
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buffer);
+
+  const extractCellVal = (cell: unknown): unknown =>
+    cell && typeof cell === 'object' && 'result' in cell
+      ? (cell as { result: unknown }).result
+      : cell;
+
+  const toNum = (cell: unknown): number => {
+    const raw = extractCellVal(cell);
+    if (typeof raw === 'number' && Number.isFinite(raw)) return round2(raw);
+    const n = Number(String(raw ?? '').replace(/,/g, '').trim());
+    return Number.isFinite(n) ? round2(n) : 0;
+  };
+
+  const paidSheet = wb.worksheets.find((ws) => /paid\s*rides/i.test(ws.name));
+  const chargeSheet = wb.worksheets.find((ws) => /p[_\s]*rides\s*charge/i.test(ws.name));
+
+  const paidRidesRows: RetailPaidRidesDayRow[] = [];
+  if (paidSheet) {
+    let headerMap: Record<string, number> | null = null;
+    paidSheet.eachRow((row) => {
+      const vals = Array.isArray(row.values) ? row.values.slice(1) : [];
+      const texts = vals.map((v) => String(extractCellVal(v) ?? '').trim());
+      if (!headerMap) {
+        if (texts.some((t) => /^date$/i.test(t) || /^total$/i.test(t) || /^cash$/i.test(t))) {
+          headerMap = {};
+          texts.forEach((t, idx) => {
+            if (t) headerMap![t.toLowerCase()] = idx;
+          });
+        }
+        return;
+      }
+      const dateIdx = headerMap['date'] ?? 0;
+      const d = normalizeCellDate(extractCellVal(vals[dateIdx]), fallbackYear);
+      if (!d) return;
+
+      const rides: Record<string, number> = {};
+      for (const col of MAJOR_RIDE_COLUMNS) {
+        const idx = headerMap[col.toLowerCase()];
+        if (idx !== undefined) rides[col] = toNum(vals[idx]);
+      }
+      const cash = headerMap['cash'] !== undefined ? toNum(vals[headerMap['cash']]) : 0;
+      const cl = headerMap['c/l'] !== undefined ? toNum(vals[headerMap['c/l']]) : 0;
+      const visa = headerMap['visa'] !== undefined ? toNum(vals[headerMap['visa']]) : 0;
+      const deposit = headerMap['deposit'] !== undefined ? toNum(vals[headerMap['deposit']]) : 0;
+      const total =
+        headerMap['total'] !== undefined
+          ? toNum(vals[headerMap['total']])
+          : round2(cash + cl + visa + deposit);
+
+      paidRidesRows.push({ date: d, rides, cash, cl, visa, deposit, total });
+    });
+  }
+
+  const chargeRows: RetailChargeDayRow[] = [];
+  if (chargeSheet) {
+    let headerTexts: string[] = [];
+    chargeSheet.eachRow((row) => {
+      const vals = Array.isArray(row.values) ? row.values.slice(1) : [];
+      const texts = vals.map((v) => String(extractCellVal(v) ?? '').trim());
+      if (headerTexts.length === 0) {
+        if (texts.some((t) => /^date$/i.test(t) || /t\.c\/l/i.test(t) || /t\.deposit/i.test(t))) {
+          headerTexts = texts;
+        }
+        return;
+      }
+      const d = normalizeCellDate(extractCellVal(vals[0]), fallbackYear);
+      if (!d) return;
+
+      const rideCharges: Record<string, { cl: number; deposit: number; visa: number }> = {};
+      let totalCl = 0;
+      let totalDeposit = 0;
+      let totalVisa = 0;
+      let grandTotal = 0;
+
+      headerTexts.forEach((h, idx) => {
+        const low = h.toLowerCase();
+        const val = toNum(vals[idx]);
+        if (low === 't.c/l') totalCl = val;
+        else if (low === 't.deposit') totalDeposit = val;
+        else if (low === 'visa') totalVisa = val;
+        else if (low === 'g.total') grandTotal = val;
+        else if (val !== 0 && idx > 0) {
+          const isDep = low.includes('deposit') || low.includes('dep');
+          const isVisa = low.includes('visa');
+          const cleanRide = h.replace(/\s*(deposit|dep|c\/l|visa)\s*/gi, '').trim() || h;
+          if (!rideCharges[cleanRide]) rideCharges[cleanRide] = { cl: 0, deposit: 0, visa: 0 };
+          if (isDep) rideCharges[cleanRide].deposit = round2(rideCharges[cleanRide].deposit + val);
+          else if (isVisa) rideCharges[cleanRide].visa = round2(rideCharges[cleanRide].visa + val);
+          else rideCharges[cleanRide].cl = round2(rideCharges[cleanRide].cl + val);
+        }
+      });
+
+      chargeRows.push({ date: d, rideCharges, totalCl, totalDeposit, totalVisa, grandTotal });
+    });
+  }
+
+  const manualEntries: ManualInputEntry[] = paidRidesRows.map((r) => ({
+    date: r.date,
+    manualTotal: r.total,
+  }));
+
+  return { paidRidesRows, chargeRows, manualEntries };
+}
+
 const THIN_BLACK_BORDER: Partial<ExcelJS.Borders> = {
   top: { style: 'thin', color: { argb: 'FF000000' } },
   bottom: { style: 'thin', color: { argb: 'FF000000' } },
@@ -469,9 +611,11 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
 
   const s1StartDataRow = 4;
   systemBreakdownRows.forEach((sRow) => {
-    const vals: (string | number)[] = [sRow.date];
+    const vals: (string | number | { formula: string; result?: number })[] = [sRow.date];
     for (const col of rideColumns) {
-      vals.push(round2(sRow.rides[col] ?? 0));
+      const val = round2(sRow.rides[col] ?? 0);
+      const expr = sRow.rideFormulas?.[col];
+      vals.push(expr ? { formula: expr, result: val } : val);
     }
     vals.push(sRow.totalRev, sRow.cash, sRow.visa, sRow.cl);
 
@@ -648,6 +792,8 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
     if (idxA !== -1 && idxB === -1) return -1;
     if (idxA === -1 && idxB !== -1) return 1;
 
+    if ((b.soldQty || 0) !== (a.soldQty || 0)) return (b.soldQty || 0) - (a.soldQty || 0);
+
     const spA = isSponsorOrPromoItem(a.itemName) ? 1 : 0;
     const spB = isSponsorOrPromoItem(b.itemName) ? 1 : 0;
     if (spA !== spB) return spA - spB;
@@ -679,6 +825,7 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
     'الوحده',
     'السعر',
     'اللعبة',
+    'نوع التحصيل',
   ]);
   applyHeaderRowStyle(catHeaderRow, excelTheme.headerFill, 28);
   for (const item of effectiveCatalog) {
@@ -689,6 +836,7 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
       item.unitName || 'تذكرة',
       round2(item.unitPrice),
       item.rideColumn || item.gameName || '',
+      item.defaultPayType || 'كاش',
     ]);
   }
   wsCatalog.columns = [
@@ -698,6 +846,7 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
     { width: 14 },
     { width: 14 },
     { width: 18 },
+    { width: 16 },
   ];
 
   const catEndRow = Math.max(2, 1 + effectiveCatalog.length);
@@ -768,6 +917,7 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
     'السعر',
     'الاجمالي',
     'ملاحظات',
+    'نوع التحصيل',
   ];
   const wsSettlement = wb.addWorksheet(
     sheetNames.settlement || 'الشيت التالت - التسوية',
@@ -812,6 +962,9 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
     const qtyFormula = `IF($C${excelRowNum}="","",IF($I${excelRowNum}<=0,0,TRUNC($C${excelRowNum}/$I${excelRowNum})))`;
     const totalFormula = `IF($C${excelRowNum}="","",$H${excelRowNum}*$I${excelRowNum})`;
     const notesFormula = `IF($C${excelRowNum}="","",IF($I${excelRowNum}<=0,"يرجى تحديد السعر",IF(MOD(ABS($C${excelRowNum}),$I${excelRowNum})=0,"مقفل بالكامل","متبقي "&ROUND(MOD(ABS($C${excelRowNum}),$I${excelRowNum}),2)&" جنيه")))`;
+    const payTypeFormula = hasCatalogData
+      ? `IF($C${excelRowNum}="","",IFERROR(INDEX('${catalogSheetName}'!$G$2:$G$${catEndRow},MATCH($E${excelRowNum},'${catalogSheetName}'!$A$2:$A$${catEndRow},0)),"كاش"))`
+      : `IF($C${excelRowNum}="","","كاش")`;
 
     const row = wsSettlement.addRow([
       { formula: dateFormula, result: '' },
@@ -825,6 +978,7 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
       { formula: unitPriceFormula, result: '' },
       { formula: totalFormula, result: '' },
       { formula: notesFormula, result: '' },
+      { formula: payTypeFormula, result: '' },
     ]);
     row.height = 22;
 
@@ -837,6 +991,11 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
         ],
       };
     }
+    row.getCell(12).dataValidation = {
+      type: 'list',
+      allowBlank: true,
+      formulae: ['"كاش,فيزا,C/L,ديبوزيت,كوبون"'],
+    };
 
     row.eachCell((cell, colNumber) => {
       cell.font = {
@@ -892,6 +1051,7 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
       '',
       { formula: `SUBTOTAL(9,J2:J${s3LastDataRow})` },
       '',
+      '',
     ]);
     footerRow.height = 30;
     footerRow.eachCell((cell, colNumber) => {
@@ -914,6 +1074,36 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
         cell.alignment = { horizontal: 'center', vertical: 'middle' };
       }
     });
+
+    // ملخص التسويات حسب نوع التحصيل (SUMIF)
+    wsSettlement.addRow([]);
+    const sumHeader = wsSettlement.addRow(['ملخص قنوات التحصيل', 'إجمالي الفرق', 'إجمالي التسوية']);
+    sumHeader.height = 24;
+    sumHeader.eachCell((cell) => {
+      cell.font = { name: 'Times New Roman', size: 11, bold: true, color: { argb: 'FF0F172A' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: excelTheme.headerFill } };
+      cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      cell.border = THIN_BLACK_BORDER;
+    });
+    const channels = ['كاش', 'فيزا', 'C/L', 'ديبوزيت', 'كوبون'];
+    for (const ch of channels) {
+      const chRow = wsSettlement.addRow([
+        ch,
+        { formula: `SUMIF($L$2:$L$${s3LastDataRow},"${ch}",$C$2:$C$${s3LastDataRow})` },
+        { formula: `SUMIF($L$2:$L$${s3LastDataRow},"${ch}",$J$2:$J$${s3LastDataRow})` },
+      ]);
+      chRow.height = 22;
+      chRow.eachCell((cell, colNumber) => {
+        cell.font = { name: 'Times New Roman', size: 11, bold: colNumber === 1 };
+        if (colNumber >= 2) {
+          cell.numFmt = '#,##0.00';
+          cell.alignment = { horizontal: 'right', vertical: 'middle' };
+        } else {
+          cell.alignment = { horizontal: 'center', vertical: 'middle' };
+        }
+        cell.border = THIN_BLACK_BORDER;
+      });
+    }
   }
 
   wsSettlement.columns = [
@@ -928,6 +1118,7 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
     { width: 14 },
     { width: 16 },
     { width: 34 },
+    { width: 15 },
   ];
 
   return wb.xlsx.writeBuffer();

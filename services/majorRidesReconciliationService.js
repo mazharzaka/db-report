@@ -121,11 +121,49 @@ export function normalizeReconciliationDate(rawDate, fallbackYear = 2026) {
   return null;
 }
 
+function inferDefaultPayType(itemName, stats) {
+  const n = normalizeText(itemName);
+  if (n.includes("كوبون") || n.includes("cobone") || n.includes("coupon")) return "كوبون";
+  if (n.includes("ديبوزيت") || n.includes("deposit")) return "ديبوزيت";
+  if (
+    n.includes("عاملين") ||
+    n.includes("شركات") ||
+    n.includes("بنك") ||
+    n.includes("تامين") ||
+    n.includes("بترول") ||
+    n.includes("بتروجلف") ||
+    n.includes("جابكو") ||
+    n.includes("انربك") ||
+    n.includes("طلباتي") ||
+    n.includes("استبدال")
+  ) {
+    return "C/L";
+  }
+  if (stats) {
+    const cl = stats.clQty || 0;
+    const visa = stats.visaQty || 0;
+    const cash = stats.cashQty || 0;
+    if (cl > cash && cl >= visa && cl > 0) return "C/L";
+    if (visa > cash && visa > cl && visa > 0) return "فيزا";
+  }
+  return "كاش";
+}
+
 /**
- * جلب كتالوج أصناف الألعاب الكبرى (Type 2) للاستخدام عند الحاجة في المراحل القادمة.
+ * جلب كتالوج أصناف الألعاب الكبرى (Type 2) مرتباً حسب المبيعات الفعلية في POS_Sub_post مع استنتاج نوع التحصيل.
  */
-export async function fetchMajorRidesCatalog({ bypassCache = false } = {}) {
-  if (!bypassCache && majorRidesCatalogCache && Date.now() < majorRidesCatalogCache.expiresAt) {
+export async function fetchMajorRidesCatalog({
+  bypassCache = false,
+  startDate = null,
+  endDate = null,
+} = {}) {
+  const cacheKey = `${startDate || "default"}_${endDate || "default"}`;
+  if (
+    !bypassCache &&
+    majorRidesCatalogCache &&
+    majorRidesCatalogCache.key === cacheKey &&
+    Date.now() < majorRidesCatalogCache.expiresAt
+  ) {
     return majorRidesCatalogCache.items;
   }
 
@@ -138,29 +176,71 @@ export async function fetchMajorRidesCatalog({ bypassCache = false } = {}) {
       return [];
     }
 
-    const req = createRequest(pool, 20000);
     const catalogBranches = targetBranchCodes.includes(102)
       ? targetBranchCodes
       : [...targetBranchCodes, 102];
+
+    const req = createRequest(pool, 20000);
     const ph = bindIntList(req, "mc", catalogBranches);
 
-    const res = await req.query(`
-      SELECT
-        it.[BranchCode] AS [Branch_Code],
-        it.[Group_code],
-        CAST(it.[code] AS VARCHAR(50)) AS [item_Code],
-        it.[name_a] AS [item_name],
-        gi.[name_a] AS [Groupitem_name],
-        LTRIM(RTRIM(CAST(ISNULL(it.[unit_code], '1') AS NVARCHAR(50)))) AS [UnitCode],
-        ROUND(ISNULL(it.[SALPrice], 0) * (1.0 + ISNULL(it.[Sels_Tax], 0) / 100.0), 2) AS [CatalogPrice]
-      FROM [dbo].[items] it WITH (NOLOCK)
-      LEFT JOIN [dbo].[Groupitem] gi WITH (NOLOCK)
-        ON gi.[code] = it.[Group_code] AND gi.[Branch_Code] = it.[BranchCode]
-      WHERE it.[BranchCode] IN (${ph})
-        AND ISNULL(it.[Stopitem], 0) = 0
-        AND ISNULL(it.[SALPrice], 0) > 0
-      ORDER BY it.[name_a];
-    `);
+    const salesReq = createRequest(pool, 20000);
+    const salesPh = bindIntList(salesReq, "sc", catalogBranches);
+    const dateFilter =
+      startDate && endDate
+        ? `sp.[Doc_Date] >= '${String(startDate).slice(0, 10)}' AND sp.[Doc_Date] <= '${String(endDate).slice(0, 10)}'`
+        : `sp.[Doc_Date] >= DATEADD(DAY, -90, GETDATE())`;
+
+    const [res, salesRes] = await Promise.all([
+      req.query(`
+        SELECT
+          it.[BranchCode] AS [Branch_Code],
+          it.[Group_code],
+          CAST(it.[code] AS VARCHAR(50)) AS [item_Code],
+          it.[name_a] AS [item_name],
+          gi.[name_a] AS [Groupitem_name],
+          LTRIM(RTRIM(CAST(ISNULL(it.[unit_code], '1') AS NVARCHAR(50)))) AS [UnitCode],
+          ROUND(ISNULL(it.[SALPrice], 0) * (1.0 + ISNULL(it.[Sels_Tax], 0) / 100.0), 2) AS [CatalogPrice]
+        FROM [dbo].[items] it WITH (NOLOCK)
+        LEFT JOIN [dbo].[Groupitem] gi WITH (NOLOCK)
+          ON gi.[code] = it.[Group_code] AND gi.[Branch_Code] = it.[BranchCode]
+        WHERE it.[BranchCode] IN (${ph})
+          AND ISNULL(it.[Stopitem], 0) = 0
+          AND ISNULL(it.[SALPrice], 0) > 0
+        ORDER BY it.[name_a];
+      `),
+      salesReq
+        .query(`
+          SELECT
+            CAST(sp.[item_Code] AS VARCHAR(50)) AS [item_Code],
+            sp.[item_name],
+            SUM(CAST(ISNULL(sp.[Item_Qunt], 0) AS INT)) AS [soldQty],
+            SUM(CASE WHEN pp.[C/L] > 0 AND ISNULL(pp.[Cash], 0) = 0 AND ISNULL(pp.[Visa], 0) = 0 THEN CAST(ISNULL(sp.[Item_Qunt], 0) AS INT) ELSE 0 END) AS [clQty],
+            SUM(CASE WHEN (ISNULL(pp.[Visa], 0) + ISNULL(pp.[Visa2], 0) + ISNULL(pp.[Visa3], 0)) > 0 AND ISNULL(pp.[Cash], 0) = 0 AND ISNULL(pp.[C/L], 0) = 0 THEN CAST(ISNULL(sp.[Item_Qunt], 0) AS INT) ELSE 0 END) AS [visaQty],
+            SUM(CASE WHEN ISNULL(pp.[Cash], 0) > 0 AND ISNULL(pp.[Visa], 0) = 0 AND ISNULL(pp.[C/L], 0) = 0 THEN CAST(ISNULL(sp.[Item_Qunt], 0) AS INT) ELSE 0 END) AS [cashQty]
+          FROM [dbo].[POS_Sub_post] sp WITH (NOLOCK)
+          INNER JOIN [dbo].[POS_Post] pp WITH (NOLOCK)
+            ON sp.[Doc_NO] = pp.[Doc_NO] AND sp.[ID_Pos] = pp.[id_pos]
+            AND sp.[Branch_Code] = pp.[Branch_Code] AND sp.[Doc_Date] = pp.[Doc_Date]
+          WHERE ${dateFilter}
+            AND sp.[Branch_Code] IN (${salesPh})
+            AND ISNULL(sp.[Void_item], 0) = 0 AND pp.[Officer] = 0
+          GROUP BY CAST(sp.[item_Code] AS VARCHAR(50)), sp.[item_name];
+        `)
+        .catch(() => ({ recordset: [] })),
+    ]);
+
+    const salesStatsMap = new Map();
+    for (const sr of salesRes?.recordset || []) {
+      const code = String(sr.item_Code || "").trim();
+      const name = String(sr.item_name || "").trim();
+      const key = `${code}\u0000${name}`;
+      const cur = salesStatsMap.get(key) || { soldQty: 0, clQty: 0, visaQty: 0, cashQty: 0 };
+      cur.soldQty += Number(sr.soldQty) || 0;
+      cur.clQty += Number(sr.clQty) || 0;
+      cur.visaQty += Number(sr.visaQty) || 0;
+      cur.cashQty += Number(sr.cashQty) || 0;
+      salesStatsMap.set(key, cur);
+    }
 
     const catalogMap = new Map();
     for (const row of res.recordset || []) {
@@ -191,6 +271,7 @@ export async function fetchMajorRidesCatalog({ bypassCache = false } = {}) {
 
       const unitCode = String(row.UnitCode || "1").trim() || "1";
       const key = `${rideColumn}\u0000${itemCode}\u0000${itemName}`;
+      const stats = salesStatsMap.get(`${itemCode}\u0000${itemName}`);
 
       if (!catalogMap.has(key)) {
         catalogMap.set(key, {
@@ -203,12 +284,14 @@ export async function fetchMajorRidesCatalog({ bypassCache = false } = {}) {
           unitCode,
           unitName: "تذكرة",
           unitPrice: price,
+          soldQty: stats?.soldQty || 0,
+          defaultPayType: inferDefaultPayType(itemName, stats),
         });
       }
     }
 
     const isSecondaryPromoName = (name) =>
-      /شركات|عاملين|استبدال|سييب|خصم|مجامله|مجاملة|جروب|\blg\b|بدل|بدر الدين|offer|compo|silver|family|تامين|تأمين|ايجار|إيجار|مرافق/i.test(
+      /بتروجلف|جنوب الواد|بترول|شرك|شركات|عاملين|استبدال|سييب|خصم|مجامله|مجاملة|جروب|\blg\b|بدل|بدر الدين|offer|compo|silver|family|تامين|تأمين|ايجار|إيجار|مرافق/i.test(
         String(name || "")
       );
 
@@ -216,22 +299,167 @@ export async function fetchMajorRidesCatalog({ bypassCache = false } = {}) {
       const idxA = MAJOR_RIDE_COLUMNS.indexOf(a.rideColumn);
       const idxB = MAJOR_RIDE_COLUMNS.indexOf(b.rideColumn);
       if (idxA !== idxB) return idxA - idxB;
+      if ((b.soldQty || 0) !== (a.soldQty || 0)) return (b.soldQty || 0) - (a.soldQty || 0);
       const secA = isSecondaryPromoName(a.itemName) ? 1 : 0;
       const secB = isSecondaryPromoName(b.itemName) ? 1 : 0;
       if (secA !== secB) return secA - secB;
       const pref50A = a.unitPrice === 50 ? 0 : 1;
       const pref50B = b.unitPrice === 50 ? 0 : 1;
       if (pref50A !== pref50B) return pref50A - pref50B;
-      const roundA = a.unitPrice >= 20 && a.unitPrice % 5 === 0 ? 0 : 1;
-      const roundB = b.unitPrice >= 20 && b.unitPrice % 5 === 0 ? 0 : 1;
-      if (roundA !== roundB) return roundA - roundB;
       return a.unitPrice - b.unitPrice || a.itemName.localeCompare(b.itemName, "ar");
     });
-    majorRidesCatalogCache = { items, expiresAt: Date.now() + CATALOG_TTL_MS };
+    majorRidesCatalogCache = { key: cacheKey, items, expiresAt: Date.now() + CATALOG_TTL_MS };
     return items;
   } catch (err) {
     console.warn("[MajorRidesReconciliation] Catalog query fallback:", err.message);
     return [];
+  }
+}
+
+export function parsePriceTierExpression(expr) {
+  if (expr === null || expr === undefined) return null;
+  const raw = String(expr).trim().replace(/^=/, "").replace(/\s+/g, "");
+  if (!raw) return null;
+
+  // تحويل الطرح إلى جمع بإشارة سالبة لتسهيل التقسيم
+  const normalized = raw.replace(/-/g, "+-");
+  const parts = normalized.split("+").filter(Boolean);
+  if (parts.length === 0) return null;
+
+  const tiers = new Map();
+  let constantDelta = 0;
+  let total = 0;
+
+  for (const part of parts) {
+    const mulMatch = part.match(/^(-?\d+(?:\.\d+)?)\*(\d+(?:\.\d+)?)$/);
+    if (mulMatch) {
+      const qty = Number(mulMatch[1]);
+      const price = round2(Number(mulMatch[2]));
+      if (!Number.isFinite(qty) || !Number.isFinite(price) || price <= 0) return null;
+      tiers.set(price, round2((tiers.get(price) || 0) + qty));
+      total = round2(total + qty * price);
+    } else if (/^-?\d+(?:\.\d+)?$/.test(part)) {
+      const val = Number(part);
+      if (!Number.isFinite(val)) return null;
+      constantDelta = round2(constantDelta + val);
+      total = round2(total + val);
+    } else {
+      return null;
+    }
+  }
+
+  return { tiers, constantDelta, total: round2(total) };
+}
+
+/**
+ * تجميع فئات الأسعار والكميات والأصناف المباعة يومياً لكل لعبة لبناء معادلة =qty*price+... ومطابقة الفروق على مستوى الفئة السعرية.
+ */
+async function fetchDailyRidePriceTiers({ startDate, endDate }) {
+  try {
+    const pool = await getPool();
+    const branchTypeMap = await getBranchTypeMap(pool);
+    const targetBranchCodes = resolveItemLevelBranchCodes(branchTypeMap, 2);
+    if (!targetBranchCodes.length) return { tierMap: new Map(), itemTierMap: new Map() };
+
+    const branches = targetBranchCodes.includes(102)
+      ? targetBranchCodes
+      : [...targetBranchCodes, 102];
+
+    const req = createRequest(pool, 20000);
+    req.input("sDate", startDate);
+    req.input("eDate", endDate);
+    const ph = bindIntList(req, "tb", branches);
+
+    const res = await req.query(`
+      SELECT
+        CONVERT(VARCHAR(10), sp.[Doc_Date], 120) AS [Period],
+        sp.[Branch_Code],
+        it.[Group_code],
+        CAST(sp.[item_Code] AS VARCHAR(50)) AS [item_Code],
+        sp.[item_name],
+        gi.[name_a] AS [Groupitem_name],
+        SUM(CAST(ISNULL(sp.[Item_Qunt], 0) AS INT)) AS [Qty],
+        SUM(CASE WHEN pp.[C/L] > 0 AND ISNULL(pp.[Cash], 0) = 0 AND ISNULL(pp.[Visa], 0) = 0 THEN CAST(ISNULL(sp.[Item_Qunt], 0) AS INT) ELSE 0 END) AS [clQty],
+        SUM(CASE WHEN (ISNULL(pp.[Visa], 0) + ISNULL(pp.[Visa2], 0) + ISNULL(pp.[Visa3], 0)) > 0 AND ISNULL(pp.[Cash], 0) = 0 AND ISNULL(pp.[C/L], 0) = 0 THEN CAST(ISNULL(sp.[Item_Qunt], 0) AS INT) ELSE 0 END) AS [visaQty],
+        SUM(CASE WHEN ISNULL(pp.[Cash], 0) > 0 AND ISNULL(pp.[Visa], 0) = 0 AND ISNULL(pp.[C/L], 0) = 0 THEN CAST(ISNULL(sp.[Item_Qunt], 0) AS INT) ELSE 0 END) AS [cashQty],
+        ROUND(ISNULL(sp.[Item_Price], 0) * (1.0 + ISNULL(sp.[item_Sels_Tax_P], 0) / 100.0), 2) AS [GrossUnitPrice]
+      FROM [dbo].[POS_Sub_post] sp WITH (NOLOCK)
+      INNER JOIN [dbo].[POS_Post] pp WITH (NOLOCK)
+        ON sp.[Doc_NO] = pp.[Doc_NO] AND sp.[ID_Pos] = pp.[id_pos]
+        AND sp.[Branch_Code] = pp.[Branch_Code] AND sp.[Doc_Date] = pp.[Doc_Date]
+      LEFT JOIN [dbo].[items] it WITH (NOLOCK)
+        ON it.[code] = sp.[item_Code] AND it.[BranchCode] = sp.[Branch_Code]
+      LEFT JOIN [dbo].[Groupitem] gi WITH (NOLOCK)
+        ON gi.[code] = it.[Group_code] AND gi.[Branch_Code] = it.[BranchCode]
+      WHERE sp.[Doc_Date] >= @sDate AND sp.[Doc_Date] <= @eDate
+        AND sp.[Branch_Code] IN (${ph})
+        AND ISNULL(sp.[Void_item], 0) = 0 AND pp.[Officer] = 0
+      GROUP BY
+        CONVERT(VARCHAR(10), sp.[Doc_Date], 120),
+        sp.[Branch_Code],
+        it.[Group_code],
+        CAST(sp.[item_Code] AS VARCHAR(50)),
+        sp.[item_name],
+        gi.[name_a],
+        ROUND(ISNULL(sp.[Item_Price], 0) * (1.0 + ISNULL(sp.[item_Sels_Tax_P], 0) / 100.0), 2);
+    `);
+
+    const tierMap = new Map();
+    const itemTierMap = new Map();
+    for (const row of res.recordset || []) {
+      const date = String(row.Period || "").trim();
+      const bCode = Number(row.Branch_Code);
+      const bType = branchTypeMap.get(bCode) ?? 2;
+      if (bCode === 102) {
+        const gCode = Number(row.Group_code);
+        const gLow = String(row.Groupitem_name ?? "").toLowerCase();
+        if (bType === 2 || bType === 3) continue;
+        if (gCode !== 3 && !gLow.includes("gold")) continue;
+      }
+      const routed = routeItemToSectorAndGame({
+        branchCode: bCode,
+        branchType: bType,
+        groupCode: row.Group_code,
+        itemCode: row.item_Code,
+        groupName: row.Groupitem_name,
+        itemName: row.item_name,
+      });
+      if (routed.targetSector !== 2) continue;
+      const rideCol = matchMajorRideColumn(row.item_name || routed.gameName, routed.gameCode);
+      if (!rideCol) continue;
+
+      const qty = Number(row.Qty) || 0;
+      const unitPrice = round2(row.GrossUnitPrice);
+      if (qty === 0 || unitPrice <= 0) continue;
+
+      if (!tierMap.has(date)) tierMap.set(date, new Map());
+      const rideTiers = tierMap.get(date);
+      if (!rideTiers.has(rideCol)) rideTiers.set(rideCol, new Map());
+      const priceMap = rideTiers.get(rideCol);
+      priceMap.set(unitPrice, (priceMap.get(unitPrice) || 0) + qty);
+
+      if (!itemTierMap.has(date)) itemTierMap.set(date, new Map());
+      const rItems = itemTierMap.get(date);
+      if (!rItems.has(rideCol)) rItems.set(rideCol, new Map());
+      const pItems = rItems.get(rideCol);
+      if (!pItems.has(unitPrice)) pItems.set(unitPrice, []);
+      pItems.get(unitPrice).push({
+        itemCode: String(row.item_Code || "").trim(),
+        itemName: String(row.item_name || "").trim(),
+        qty,
+        unitPrice,
+        payType: inferDefaultPayType(row.item_name, {
+          clQty: Number(row.clQty) || 0,
+          visaQty: Number(row.visaQty) || 0,
+          cashQty: Number(row.cashQty) || 0,
+        }),
+      });
+    }
+
+    return { tierMap, itemTierMap };
+  } catch (err) {
+    console.warn("[MajorRidesReconciliation] Price tier query fallback:", err.message);
+    return { tierMap: new Map(), itemTierMap: new Map() };
   }
 }
 
@@ -441,7 +669,12 @@ export async function compareMajorRidesDayByDay({
     });
   }
 
-  const catalog = catalogOverride ?? (await fetchMajorRidesCatalog({ bypassCache }));
+  const [catalog, tierData] = await Promise.all([
+    catalogOverride !== null ? Promise.resolve(catalogOverride) : fetchMajorRidesCatalog({ bypassCache, startDate: sDate, endDate: eDate }),
+    systemDailyOverride ? Promise.resolve({ tierMap: new Map(), itemTierMap: new Map() }) : fetchDailyRidePriceTiers({ startDate: sDate, endDate: eDate }),
+  ]);
+  const tierMap = tierData.tierMap || new Map();
+  const itemTierMap = tierData.itemTierMap || new Map();
 
   // 1. تجميع بيانات السيستم حسب اليوم مع تفصيل الـ 14 لعبة وطرق الدفع
   const systemByDate = new Map();
@@ -501,23 +734,38 @@ export async function compareMajorRidesDayByDay({
     }
   }
 
-  // 2. تجميع الكاش/المانيوال حسب اليوم ضمن النطاق المحدد فقط
+  // 2. تجميع الكاش/المانيوال حسب اليوم ضمن النطاق المحدد فقط (مع دعم تفصيل الألعاب ومعادلات الفئات السعرية)
   const manualByDate = new Map();
   for (const entry of manualEntries || []) {
     const d = normalizeReconciliationDate(entry?.date, fallbackYear);
     if (!d || d < sDate || d > eDate) continue;
 
-    const amount = Number(entry.manualTotal ?? entry.manualCash ?? entry.amount ?? 0);
+    const formulaRaw = entry.manualFormula ?? entry.formula ?? null;
+    const parsedFormula = formulaRaw ? parsePriceTierExpression(formulaRaw) : null;
+    const rawAmount = entry.manualTotal ?? entry.manualCash ?? entry.amount;
+    const amount =
+      rawAmount !== undefined && rawAmount !== null && String(rawAmount).trim() !== ""
+        ? Number(rawAmount)
+        : parsedFormula
+          ? parsedFormula.total
+          : NaN;
     if (!Number.isFinite(amount)) continue;
 
     let mBucket = manualByDate.get(d);
     if (!mBucket) {
-      mBucket = { total: 0, rideNames: [] };
+      mBucket = { total: 0, rideNames: [], rideEntries: [] };
       manualByDate.set(d, mBucket);
     }
     mBucket.total = round2(mBucket.total + amount);
-    if (entry.rideName && String(entry.rideName).trim()) {
-      mBucket.rideNames.push(String(entry.rideName).trim());
+    const rName = entry.rideCol || entry.rideColumn || entry.rideName;
+    if (rName && String(rName).trim()) {
+      const matchedCol = matchMajorRideColumn(String(rName).trim(), String(rName).trim()) || String(rName).trim();
+      mBucket.rideNames.push(matchedCol);
+      mBucket.rideEntries.push({
+        rideCol: matchedCol,
+        amount: round2(amount),
+        parsedFormula,
+      });
     }
   }
 
@@ -544,9 +792,35 @@ export async function compareMajorRidesDayByDay({
       cl: 0,
     };
 
+    const rideFormulas = {};
+    const dayTierMap = tierMap.get(date);
+    if (dayTierMap) {
+      for (const col of MAJOR_RIDE_COLUMNS) {
+        const expectedTotal = round2(sys.rides[col] || 0);
+        const priceMap = dayTierMap.get(col);
+        if (!priceMap || expectedTotal === 0) continue;
+        const tiers = [...priceMap.entries()]
+          .map(([unitPrice, qty]) => ({ unitPrice, qty, subtotal: round2(unitPrice * qty) }))
+          .sort((a, b) => Math.abs(b.subtotal) - Math.abs(a.subtotal) || b.unitPrice - a.unitPrice);
+        if (tiers.length === 0) continue;
+        const terms = tiers.map((t) => `${t.qty}*${t.unitPrice}`);
+        const formulaSum = round2(tiers.reduce((acc, t) => acc + t.subtotal, 0));
+        const delta = round2(expectedTotal - formulaSum);
+        if (Math.abs(delta) >= 0.01) {
+          terms.push(delta > 0 ? `+${delta}` : `${delta}`);
+        }
+        let expr = terms[0];
+        for (let i = 1; i < terms.length; i++) {
+          expr += terms[i].startsWith("+") || terms[i].startsWith("-") ? terms[i] : `+${terms[i]}`;
+        }
+        rideFormulas[col] = expr;
+      }
+    }
+
     systemBreakdownRows.push({
       date,
       rides: sys.rides,
+      rideFormulas,
       totalRev: sys.totalRev,
       cash: sys.cash,
       visa: sys.visa,
@@ -609,62 +883,130 @@ export async function compareMajorRidesDayByDay({
       status: difference > 0 ? "manual_higher" : "system_higher",
     });
 
-    const rideLabel = manBucket.rideNames.length === 1 ? manBucket.rideNames[0] : "";
-    if (mode === "egp") {
-      settlementRows.push(
-        buildEgpSettlementRow({
-          id: date,
-          date,
-          systemTotal: sys.totalRev,
-          manualTotal,
-          difference,
-          amount: absDiff,
-          rideName: rideLabel,
-        })
-      );
-    } else {
-      const suggestion = suggestTicketBreakdown({
-        absDifference: absDiff,
-        rideName: rideLabel,
-        dayRides: sys.dayRides,
-        catalog,
-      });
+    // مقارنة تفصيلية على مستوى الفئات السعرية (qty * unitPrice) عند توفر معادلات/مدخلات على مستوى اللعبة
+    let handledByTierDiff = false;
+    if (manBucket.rideEntries.length > 0 && dayTierMap) {
+      const tierSettlements = [];
+      for (const rEntry of manBucket.rideEntries) {
+        const rideCol = rEntry.rideCol;
+        const sysPriceMap = dayTierMap.get(rideCol);
+        const sysRideTotal = round2(sys.rides[rideCol] || 0);
+        const rideDiff = round2(rEntry.amount - sysRideTotal);
+        if (Math.abs(rideDiff) <= tol) continue;
 
-      const signFactor = difference < 0 ? -1 : 1;
-      const signedQty = round2(suggestion.suggestedQty * signFactor);
-      const signedTotal = round2(suggestion.suggestedTotal * signFactor);
+        if (rEntry.parsedFormula && sysPriceMap) {
+          const manTiers = rEntry.parsedFormula.tiers;
+          const allPrices = [...new Set([...sysPriceMap.keys(), ...manTiers.keys()])].sort((a, b) => b - a);
+          const dayRideItems = itemTierMap.get(date)?.get(rideCol);
 
-      settlementRows.push({
-        id: date,
-        date,
-        systemTotal: sys.totalRev,
-        manualTotal,
-        difference,
-        itemCode: suggestion.itemCode,
-        itemName: suggestion.itemName,
-        unitCode: suggestion.unitCode,
-        unitName: suggestion.unitName,
-        quantity: signedQty,
-        unitPrice: suggestion.suggestedPrice,
-        total: signedTotal,
-        suggestionNote: suggestion.suggestionNote,
-        isSuggestion: true,
-        reviewStatus: "draft_review",
-      });
+          for (const unitPrice of allPrices) {
+            const sysQty = sysPriceMap.get(unitPrice) || 0;
+            const manQty = manTiers.get(unitPrice) || 0;
+            const diffQty = round2(manQty - sysQty);
+            if (Math.abs(diffQty) < 0.001) continue;
 
-      if (suggestion.remainderEgp && suggestion.remainderEgp > 0.01) {
+            const tierDiff = round2(diffQty * unitPrice);
+            const absDiffQty = Math.abs(diffQty);
+            const soldList = dayRideItems?.get(unitPrice) || [];
+            const exactSold =
+              soldList.find((it) => Math.abs(it.qty - absDiffQty) < 0.01) ||
+              [...soldList].sort((a, b) => b.qty - a.qty)[0];
+            const catFallback = catalog.find(
+              (c) => c.rideColumn === rideCol && Math.abs(c.unitPrice - unitPrice) < 0.01
+            );
+
+            const itemCode = exactSold?.itemCode || catFallback?.itemCode || "";
+            const itemName = exactSold?.itemName || catFallback?.itemName || `${rideCol} (${unitPrice})`;
+            const payType = exactSold?.payType || catFallback?.defaultPayType || "كاش";
+
+            tierSettlements.push({
+              id: `${date}__${rideCol}__${unitPrice}`,
+              date,
+              rideColumn: rideCol,
+              systemTotal: round2(sysQty * unitPrice),
+              manualTotal: round2(manQty * unitPrice),
+              difference: tierDiff,
+              itemCode,
+              itemName,
+              unitCode: catFallback?.unitCode || "1",
+              unitName: catFallback?.unitName || "تذكرة",
+              quantity: diffQty,
+              unitPrice,
+              total: tierDiff,
+              payType,
+              suggestionNote: `فئة ${unitPrice} ج.م: ${diffQty > 0 ? "+" : ""}${diffQty} × ${unitPrice} = ${tierDiff} ج.م (${payType})`,
+              isSuggestion: true,
+              reviewStatus: "draft_review",
+            });
+          }
+        }
+      }
+      if (tierSettlements.length > 0) {
+        settlementRows.push(...tierSettlements);
+        handledByTierDiff = true;
+      }
+    }
+
+    if (!handledByTierDiff) {
+      const rideLabel = manBucket.rideNames.length === 1 ? manBucket.rideNames[0] : "";
+      if (mode === "egp") {
         settlementRows.push(
           buildEgpSettlementRow({
-            id: `${date}__egp`,
+            id: date,
             date,
             systemTotal: sys.totalRev,
             manualTotal,
             difference,
-            amount: suggestion.remainderEgp,
+            amount: absDiff,
             rideName: rideLabel,
-            note: `متبقي فرق غير قابل للتجزئة: ${difference < 0 ? "-" : "+"}${suggestion.remainderEgp} ج.م`,
           })
         );
+      } else {
+        const suggestion = suggestTicketBreakdown({
+          absDifference: absDiff,
+          rideName: rideLabel,
+          dayRides: sys.dayRides,
+          catalog,
+        });
+
+        const signFactor = difference < 0 ? -1 : 1;
+        const signedQty = round2(suggestion.suggestedQty * signFactor);
+        const signedTotal = round2(suggestion.suggestedTotal * signFactor);
+
+        settlementRows.push({
+          id: date,
+          date,
+          rideColumn: rideLabel || undefined,
+          systemTotal: sys.totalRev,
+          manualTotal,
+          difference,
+          itemCode: suggestion.itemCode,
+          itemName: suggestion.itemName,
+          unitCode: suggestion.unitCode,
+          unitName: suggestion.unitName,
+          quantity: signedQty,
+          unitPrice: suggestion.suggestedPrice,
+          total: signedTotal,
+          payType: "كاش",
+          suggestionNote: suggestion.suggestionNote,
+          isSuggestion: true,
+          reviewStatus: "draft_review",
+        });
+
+        if (suggestion.remainderEgp && suggestion.remainderEgp > 0.01) {
+          settlementRows.push(
+            buildEgpSettlementRow({
+              id: `${date}__egp`,
+              date,
+              systemTotal: sys.totalRev,
+              manualTotal,
+              difference,
+              amount: suggestion.remainderEgp,
+              rideName: rideLabel,
+              note: `متبقي فرق غير قابل للتجزئة: ${difference < 0 ? "-" : "+"}${suggestion.remainderEgp} ج.م`,
+            })
+          );
+        }
       }
     }
   }
