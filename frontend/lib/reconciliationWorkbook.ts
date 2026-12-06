@@ -43,6 +43,17 @@ export interface DailyReconciliationRow {
   status: 'matched' | 'manual_higher' | 'system_higher' | 'pending_entry';
 }
 
+export interface CatalogItemEntry {
+  itemCode: string;
+  itemName: string;
+  gameCode?: string;
+  gameName?: string;
+  rideColumn?: string;
+  unitCode: string;
+  unitName: string;
+  unitPrice: number;
+}
+
 export interface SettlementSheetRow {
   id: string;
   date: string;
@@ -56,8 +67,15 @@ export interface SettlementSheetRow {
   quantity: number;
   unitPrice: number;
   total: number;
+  suggestionNote?: string;
   isSuggestion?: boolean;
   reviewStatus?: 'draft_review' | 'approved';
+}
+
+export function formatDateDisplay(ymdStr: string): string {
+  if (!ymdStr || !/^\d{4}-\d{2}-\d{2}$/.test(ymdStr)) return ymdStr || '';
+  const [y, m, d] = ymdStr.split('-').map(Number);
+  return `${d}/${m}/${y}`;
 }
 
 export interface ExcelThemeColors {
@@ -69,11 +87,11 @@ export interface ExcelThemeColors {
 }
 
 const DEFAULT_EXCEL_THEME: ExcelThemeColors = {
-  tabColor: 'FFEA580C',
+  tabColor: 'FFF97316',
   titleColor: 'FF9A3412',
   headerFill: 'FFFFEDD5',
-  footerFill: 'FF9A3412',
-  footerFont: 'FFFFFFFF',
+  footerFill: 'FFFDBA74',
+  footerFont: 'FF7C2D12',
 };
 
 export const round2 = (n: number): number =>
@@ -164,12 +182,62 @@ export async function parseManualWorkbookBuffer(
   }
 
   const parsed: ManualInputEntry[] = [];
+  let dateColIdx = -1;
+  let totalRevColIdx = -1;
+  let cashColIdx = -1;
+  let varianceColIdx = -1;
+
   targetSheet.eachRow((row) => {
     const vals = Array.isArray(row.values) ? row.values.slice(1) : [];
+    const normalizedHeaders = vals.map((c) => String(c ?? '').trim().toUpperCase());
+
+    if (
+      dateColIdx === -1 &&
+      (normalizedHeaders.includes('DATE') || normalizedHeaders.includes('التاريخ'))
+    ) {
+      dateColIdx = normalizedHeaders.findIndex((h) => h === 'DATE' || h === 'التاريخ');
+      totalRevColIdx = normalizedHeaders.findIndex((h) => h === 'TOTAL REV');
+      cashColIdx = normalizedHeaders.findIndex((h) => h === 'CASH');
+      varianceColIdx = normalizedHeaders.findIndex((h) => h === 'الفرق');
+      return;
+    }
+
+    const extractNum = (cell: unknown): number | null => {
+      const raw =
+        cell && typeof cell === 'object' && 'result' in cell
+          ? (cell as { result: unknown }).result
+          : cell;
+      if (raw === null || raw === undefined || String(raw).trim() === '') return null;
+      const num =
+        typeof raw === 'number'
+          ? raw
+          : Number(String(raw).replace(/,/g, '').trim());
+      return Number.isFinite(num) ? num : null;
+    };
+
+    if (dateColIdx >= 0) {
+      const d = normalizeCellDate(vals[dateColIdx], fallbackYear);
+      if (!d) return;
+      const totVal = totalRevColIdx >= 0 ? extractNum(vals[totalRevColIdx]) : null;
+      const cashVal = cashColIdx >= 0 ? extractNum(vals[cashColIdx]) : null;
+      const chosen =
+        totVal !== null && totVal > 0
+          ? totVal
+          : cashVal !== null
+            ? cashVal
+            : null;
+      if (chosen !== null) {
+        parsed.push({ date: d, manualTotal: chosen });
+      }
+      return;
+    }
+
     let dateVal: string | null = null;
     let amountVal: number | null = null;
 
-    for (const cell of vals) {
+    for (let idx = 0; idx < vals.length; idx++) {
+      if (idx === varianceColIdx) continue;
+      const cell = vals[idx];
       const raw =
         cell && typeof cell === 'object' && 'result' in cell
           ? (cell as { result: unknown }).result
@@ -181,16 +249,8 @@ export async function parseManualWorkbookBuffer(
           continue;
         }
       }
-      const num =
-        typeof raw === 'number'
-          ? raw
-          : Number(String(raw ?? '').replace(/,/g, '').trim());
-      if (
-        raw !== null &&
-        raw !== undefined &&
-        String(raw).trim() !== '' &&
-        Number.isFinite(num)
-      ) {
+      const num = extractNum(cell);
+      if (num !== null) {
         amountVal = num;
       }
     }
@@ -203,34 +263,145 @@ export async function parseManualWorkbookBuffer(
   return { entries: parsed, sheetName: targetSheet.name };
 }
 
-function applyHeaderRowStyle(row: ExcelJS.Row, headerFill: string) {
-  row.height = 24;
+const THIN_BLACK_BORDER: Partial<ExcelJS.Borders> = {
+  top: { style: 'thin', color: { argb: 'FF000000' } },
+  bottom: { style: 'thin', color: { argb: 'FF000000' } },
+  left: { style: 'thin', color: { argb: 'FF000000' } },
+  right: { style: 'thin', color: { argb: 'FF000000' } },
+};
+
+const DOUBLE_BOTTOM_BLACK_BORDER: Partial<ExcelJS.Borders> = {
+  top: { style: 'thin', color: { argb: 'FF000000' } },
+  bottom: { style: 'double', color: { argb: 'FF000000' } },
+  left: { style: 'thin', color: { argb: 'FF000000' } },
+  right: { style: 'thin', color: { argb: 'FF000000' } },
+};
+
+function applyHeaderRowStyle(row: ExcelJS.Row, headerFill: string, height = 53.25) {
+  row.height = height;
   row.eachCell((cell) => {
-    cell.font = { name: 'Tahoma', size: 10, bold: true, color: { argb: 'FF0F172A' } };
+    cell.font = { name: 'Times New Roman', size: 13, bold: true, color: { argb: 'FF0F172A' } };
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerFill } };
     cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-    cell.border = {
-      top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
-      bottom: { style: 'medium', color: { argb: 'FF94A3B8' } },
-      left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
-      right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
-    };
+    cell.border = THIN_BLACK_BORDER;
   });
 }
 
-function applyBannerRow(
+async function applyDashboardBannerWithLogo(
+  wb: ExcelJS.Workbook,
   ws: ExcelJS.Worksheet,
   title: string,
   colCount: number,
   titleColor: string
 ) {
-  ws.mergeCells(1, 1, 1, colCount);
-  const titleCell = ws.getCell(1, 1);
-  titleCell.value = title;
-  titleCell.font = { name: 'Tahoma', size: 12, bold: true, color: { argb: 'FFFFFFFF' } };
-  titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: titleColor } };
-  titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
-  ws.getRow(1).height = 28;
+  const row1 = ws.addRow([]);
+  row1.height = 28;
+  const row2 = ws.addRow([]);
+  row2.height = 24;
+
+  if (typeof fetch === 'function') {
+    try {
+      const logoRes = await fetch('/dreampark-logo.png');
+      if (logoRes.ok) {
+        const logoBuffer = await logoRes.arrayBuffer();
+        const imageId = wb.addImage({
+          buffer: logoBuffer,
+          extension: 'png',
+        });
+        ws.addImage(imageId, {
+          tl: { col: 0, row: 0 },
+          ext: { width: 110, height: 48 },
+        });
+      }
+    } catch {
+      // تجاهل تعذر تحميل الشعار في بيئات الاختبار غير المتصفح
+    }
+  }
+
+  if (colCount >= 3) {
+    const titleEndCol = Math.min(colCount, 12);
+    ws.mergeCells(1, 3, 2, titleEndCol);
+    const titleCell = ws.getCell(1, 3);
+    titleCell.value = title;
+    titleCell.font = { name: 'Times New Roman', size: 15, bold: true, color: { argb: titleColor } };
+    titleCell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+  } else {
+    ws.mergeCells(1, 1, 2, colCount);
+    const titleCell = ws.getCell(1, 1);
+    titleCell.value = title;
+    titleCell.font = { name: 'Times New Roman', size: 15, bold: true, color: { argb: titleColor } };
+    titleCell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+  }
+}
+
+function appendTotalFooterAndSignature(
+  ws: ExcelJS.Worksheet,
+  startDataRow: number,
+  endDataRow: number,
+  totalColsCount: number,
+  excelTheme: ExcelThemeColors,
+  numericEndCol = totalColsCount
+) {
+  const footerData: (string | { formula: string } | number)[] = ['TOTAL'];
+  for (let c = 2; c <= totalColsCount; c++) {
+    if (c <= numericEndCol && endDataRow >= startDataRow) {
+      const colLetter = ws.getColumn(c).letter;
+      footerData.push({ formula: `SUM(${colLetter}${startDataRow}:${colLetter}${endDataRow})` });
+    } else if (c <= numericEndCol) {
+      footerData.push(0);
+    } else {
+      footerData.push('');
+    }
+  }
+
+  const totalRow = ws.addRow(footerData);
+  totalRow.height = 33.95;
+
+  const footerDateCell = totalRow.getCell(1);
+  footerDateCell.alignment = { vertical: 'middle', horizontal: 'center' };
+  footerDateCell.font = {
+    name: 'Times New Roman',
+    size: 14,
+    bold: true,
+    color: { argb: excelTheme.footerFont },
+  };
+  footerDateCell.fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: excelTheme.footerFill },
+  };
+  footerDateCell.border = DOUBLE_BOTTOM_BLACK_BORDER;
+
+  for (let c = 2; c <= totalColsCount; c++) {
+    const cell = totalRow.getCell(c);
+    if (c <= numericEndCol) {
+      cell.numFmt = '#,##0.00';
+      cell.alignment = { vertical: 'middle', horizontal: 'right' };
+    } else {
+      cell.alignment = { vertical: 'middle', horizontal: 'center' };
+    }
+    cell.font = {
+      name: 'Times New Roman',
+      size: 14,
+      bold: true,
+      color: { argb: excelTheme.footerFont },
+    };
+    cell.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: excelTheme.footerFill },
+    };
+    cell.border = DOUBLE_BOTTOM_BLACK_BORDER;
+  }
+
+  const blankRow = ws.addRow([]);
+  blankRow.height = 18;
+
+  const signatureRow = ws.addRow(['INCOME AUDITOR']);
+  signatureRow.height = 24;
+  const sigCell = signatureRow.getCell(1);
+  sigCell.font = { name: 'Times New Roman', size: 11, bold: true, color: { argb: 'FF0F172A' } };
+  sigCell.alignment = { vertical: 'middle', horizontal: 'center' };
 }
 
 /**
@@ -243,6 +414,7 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
   systemBreakdownRows: SystemBreakdownRow[];
   dailyRows: DailyReconciliationRow[];
   settlementRows: SettlementSheetRow[];
+  catalogItems?: CatalogItemEntry[];
   dailyCashMap: Record<string, string>;
   tolerance: number;
   startDate?: string;
@@ -253,12 +425,14 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
     system?: string;
     manual?: string;
     settlement?: string;
+    catalog?: string;
   };
 }): Promise<ArrayBuffer> {
   const {
     systemBreakdownRows,
     dailyRows,
     settlementRows,
+    catalogItems = [],
     dailyCashMap,
     tolerance,
     startDate = '',
@@ -272,88 +446,73 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
   wb.creator = 'Dream Park ERP';
   wb.created = new Date();
 
-  const periodSuffix = startDate && endDate ? ` (${startDate} إلى ${endDate})` : '';
+  const periodSuffix = startDate && endDate ? ` — من ${formatDateDisplay(startDate)} إلى ${formatDateDisplay(endDate)}` : '';
 
   // =========================================================================
-  // Sheet 1: إجمالي الألعاب الكبرى (API Export Style & Branding)
+  // Sheet 1: إجمالي الألعاب الكبرى (Dashboard Export Style: LTR, Logo, Black Borders)
   // =========================================================================
-  const s1Headers = ['التاريخ', ...rideColumns, 'TOTAL REV', 'CASH', 'VISA', 'COPON / C.L'];
+  const s1Headers = ['Date', ...rideColumns, 'TOTAL REV', 'CASH', 'VISA', 'COPON / C.L'];
+  const s1TotalRevCol = 2 + rideColumns.length; // Col P (16)
   const wsSystem = wb.addWorksheet(sheetNames.system || 'إجمالي الألعاب الكبرى', {
-    views: [{ rightToLeft: true, state: 'frozen', ySplit: 2 }],
+    views: [{ rightToLeft: false, state: 'frozen', ySplit: 3 }],
     properties: { tabColor: { argb: excelTheme.tabColor } },
   });
-  applyBannerRow(
+  await applyDashboardBannerWithLogo(
+    wb,
     wsSystem,
-    `تقرير إيرادات الألعاب الكبرى${periodSuffix}`,
+    `إجمالي المبيعات (شامل الضريبة) - الألعاب الكبرى - جميع الألعاب${periodSuffix}`,
     s1Headers.length,
     excelTheme.titleColor
   );
   const s1HeaderRow = wsSystem.addRow(s1Headers);
-  applyHeaderRowStyle(s1HeaderRow, excelTheme.headerFill);
+  applyHeaderRowStyle(s1HeaderRow, excelTheme.headerFill, 53.25);
 
-  const s1Totals: Record<string, number> = { totalRev: 0, cash: 0, visa: 0, cl: 0 };
-  for (const col of rideColumns) s1Totals[col] = 0;
-
-  systemBreakdownRows.forEach((sRow, idx) => {
+  const s1StartDataRow = 4;
+  systemBreakdownRows.forEach((sRow) => {
     const vals: (string | number)[] = [sRow.date];
     for (const col of rideColumns) {
-      const v = round2(sRow.rides[col] ?? 0);
-      s1Totals[col] = round2(s1Totals[col] + v);
-      vals.push(v);
+      vals.push(round2(sRow.rides[col] ?? 0));
     }
-    s1Totals.totalRev = round2(s1Totals.totalRev + sRow.totalRev);
-    s1Totals.cash = round2(s1Totals.cash + sRow.cash);
-    s1Totals.visa = round2(s1Totals.visa + sRow.visa);
-    s1Totals.cl = round2(s1Totals.cl + sRow.cl);
     vals.push(sRow.totalRev, sRow.cash, sRow.visa, sRow.cl);
 
     const row = wsSystem.addRow(vals);
-    row.eachCell((cell, colNumber) => {
-      cell.font = { name: 'Tahoma', size: 10, bold: colNumber === 1 || colNumber === rideColumns.length + 2 };
-      if (idx % 2 === 1) {
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+    row.height = 26.1;
+
+    const dateCell = row.getCell(1);
+    dateCell.alignment = { horizontal: 'center', vertical: 'middle' };
+    dateCell.font = { name: 'Times New Roman', size: 12, bold: true, color: { argb: 'FF0F172A' } };
+    dateCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+    dateCell.border = THIN_BLACK_BORDER;
+
+    for (let colNumber = 2; colNumber <= s1Headers.length; colNumber++) {
+      const cell = row.getCell(colNumber);
+      cell.numFmt = '#,##0.00';
+      cell.alignment = { horizontal: 'right', vertical: 'middle' };
+      cell.font = { name: 'Times New Roman', size: 12, bold: true, color: { argb: 'FF0F172A' } };
+      cell.border = THIN_BLACK_BORDER;
+      if (colNumber === s1TotalRevCol) {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
       }
-      if (colNumber > 1) {
-        cell.numFmt = '#,##0.00';
-        cell.alignment = { horizontal: 'right', vertical: 'middle' };
-      } else {
-        cell.alignment = { horizontal: 'center', vertical: 'middle' };
-      }
-      cell.border = {
-        bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-        left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-        right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-      };
-    });
+    }
   });
 
-  if (systemBreakdownRows.length > 0) {
-    const footerVals: (string | number)[] = ['الإجمالي'];
-    for (const col of rideColumns) footerVals.push(s1Totals[col]);
-    footerVals.push(s1Totals.totalRev, s1Totals.cash, s1Totals.visa, s1Totals.cl);
-    const footerRow = wsSystem.addRow(footerVals);
-    footerRow.height = 24;
-    footerRow.eachCell((cell, colNumber) => {
-      cell.font = { name: 'Tahoma', size: 10, bold: true, color: { argb: excelTheme.footerFont } };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: excelTheme.footerFill } };
-      if (colNumber > 1) {
-        cell.numFmt = '#,##0.00';
-        cell.alignment = { horizontal: 'right', vertical: 'middle' };
-      } else {
-        cell.alignment = { horizontal: 'center', vertical: 'middle' };
-      }
-    });
-  }
-  wsSystem.columns.forEach((col, i) => {
-    col.width = i === 0 ? 14 : 15;
+  const s1EndDataRow = s1StartDataRow + systemBreakdownRows.length - 1;
+  appendTotalFooterAndSignature(wsSystem, s1StartDataRow, s1EndDataRow, s1Headers.length, excelTheme);
+
+  wsSystem.columns = s1Headers.map((h, i) => {
+    if (i === 0) return { width: 16 };
+    if (h === 'TOTAL REV') return { width: 20 };
+    if (h === 'CASH' || h === 'VISA') return { width: 16 };
+    if (h === 'COPON / C.L') return { width: 18 };
+    return { width: 18 };
   });
 
   // =========================================================================
-  // Sheet 2: الكاش والخزنة (Same A..S Grid Coordinates, Empty Ride Cells, Row SUM)
+  // Sheet 2: الكاش والخزنة (Same LTR Grid A..S + Variance T..U, Logo, TOTAL Footer)
   // =========================================================================
   const systemSheetName = sheetNames.system || 'إجمالي الألعاب الكبرى';
   const s2Headers = [
-    'التاريخ',
+    'Date',
     ...rideColumns,
     'TOTAL REV',
     'CASH',
@@ -362,24 +521,27 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
     'الفرق',
     'الحالة',
   ];
+  const s2TotalRevCol = 2 + rideColumns.length; // Col P (16)
   const wsManual = wb.addWorksheet(sheetNames.manual || 'الكاش والخزنة', {
-    views: [{ rightToLeft: true, state: 'frozen', ySplit: 2 }],
+    views: [{ rightToLeft: false, state: 'frozen', ySplit: 3 }],
     properties: { tabColor: { argb: excelTheme.tabColor } },
   });
-  applyBannerRow(
+  await applyDashboardBannerWithLogo(
+    wb,
     wsManual,
-    `جدول المطابقة اليدوية (الكاش / الخزنة)${periodSuffix}`,
+    `جدول المطابقة اليدوية (الكاش / الخزنة) - الألعاب الكبرى${periodSuffix}`,
     s2Headers.length,
     excelTheme.titleColor
   );
   const s2HeaderRow = wsManual.addRow(s2Headers);
-  applyHeaderRowStyle(s2HeaderRow, excelTheme.headerFill);
+  applyHeaderRowStyle(s2HeaderRow, excelTheme.headerFill, 53.25);
 
-  const lastRideColLetter = wsManual.getColumn(1 + rideColumns.length).letter; // 'O' for 14 rides
-  const totalRevColLetter = wsManual.getColumn(2 + rideColumns.length).letter; // 'P'
+  const lastRideColLetter = wsManual.getColumn(1 + rideColumns.length).letter; // 'O'
+  const totalRevColLetter = wsManual.getColumn(s2TotalRevCol).letter; // 'P'
+  const s2StartDataRow = 4;
 
   dailyRows.forEach((d, idx) => {
-    const excelRowNum = idx + 3; // Row 1 = Banner, Row 2 = Headers, Row 3+ = Dates
+    const excelRowNum = s2StartDataRow + idx;
     const raw = dailyCashMap[d.date];
     const hasVal =
       raw !== undefined &&
@@ -388,55 +550,216 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
     const cashVal = hasVal ? Number(raw.replace(/,/g, '')) : d.manualTotal;
     const hasEntry = cashVal !== null && Number.isFinite(cashVal);
 
-    // خلايا الألعاب (B..O) تبقى فارغة للإدخال اليدوي، و TOTAL REV (P) يحسب SUM تلقائياً عبر الصف
     const rowVals: (string | number | { formula: string } | null)[] = [d.date];
     for (let c = 0; c < rideColumns.length; c++) {
       rowVals.push(null);
     }
 
-    rowVals.push({ formula: `SUM(B${excelRowNum}:${lastRideColLetter}${excelRowNum})` }); // P: TOTAL REV
-    rowVals.push(hasEntry ? cashVal : null); // Q: CASH (متاح للإدخال أو من واجهة الكاش)
+    // P: إذا تم إدخال خلايا الألعاب B..O يجمعها، وإلا يعرض إجمالي طرق الدفع Q..S حتى لا يظهر 0.00
+    rowVals.push({
+      formula: `IF(SUM(B${excelRowNum}:${lastRideColLetter}${excelRowNum})>0,SUM(B${excelRowNum}:${lastRideColLetter}${excelRowNum}),SUM(Q${excelRowNum}:S${excelRowNum}))`,
+    });
+    rowVals.push(hasEntry ? cashVal : null); // Q: CASH
     rowVals.push(null); // R: VISA
     rowVals.push(null); // S: COPON / C.L
     rowVals.push({
-      formula: `IF(AND(${totalRevColLetter}${excelRowNum}=0,COUNTA(Q${excelRowNum}:S${excelRowNum})=0),"",IF(${totalRevColLetter}${excelRowNum}>0,${totalRevColLetter}${excelRowNum},SUM(Q${excelRowNum}:S${excelRowNum}))-'${systemSheetName}'!${totalRevColLetter}${excelRowNum})`,
-    }); // T: الفرق مقارنة بالخلية المقابلة في شيت السيستم
+      formula: `IF(AND(COUNTA(B${excelRowNum}:${lastRideColLetter}${excelRowNum})=0,COUNTA(Q${excelRowNum}:S${excelRowNum})=0),"",${totalRevColLetter}${excelRowNum}-'${systemSheetName}'!${totalRevColLetter}${excelRowNum})`,
+    }); // T: الفرق
     rowVals.push({
       formula: `IF(T${excelRowNum}="","",IF(ABS(T${excelRowNum})<=${tolerance},"مطابق","يوجد فرق"))`,
     }); // U: الحالة
 
     const row = wsManual.addRow(rowVals);
-    row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
-      cell.font = {
-        name: 'Tahoma',
-        size: 10,
-        bold: colNumber === 1 || colNumber === 2 + rideColumns.length,
-      };
-      if (idx % 2 === 1) {
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
-      }
-      if (colNumber >= 2 && colNumber <= s2Headers.length - 1) {
+    row.height = 26.1;
+
+    const dateCell = row.getCell(1);
+    dateCell.alignment = { horizontal: 'center', vertical: 'middle' };
+    dateCell.font = { name: 'Times New Roman', size: 12, bold: true, color: { argb: 'FF0F172A' } };
+    dateCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+    dateCell.border = THIN_BLACK_BORDER;
+
+    for (let colNumber = 2; colNumber <= s2Headers.length; colNumber++) {
+      const cell = row.getCell(colNumber);
+      cell.font = { name: 'Times New Roman', size: 12, bold: true, color: { argb: 'FF0F172A' } };
+      cell.border = THIN_BLACK_BORDER;
+      if (colNumber <= s2Headers.length - 1) {
         cell.numFmt = '#,##0.00';
         cell.alignment = { horizontal: 'right', vertical: 'middle' };
       } else {
         cell.alignment = { horizontal: 'center', vertical: 'middle' };
       }
-      cell.border = {
-        bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-        left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-        right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-      };
-    });
+      if (colNumber === s2TotalRevCol) {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+      }
+    }
   });
 
-  wsManual.columns.forEach((col, i) => {
-    col.width = i === 0 ? 14 : 15;
+  const s2EndDataRow = s2StartDataRow + dailyRows.length - 1;
+  appendTotalFooterAndSignature(
+    wsManual,
+    s2StartDataRow,
+    s2EndDataRow,
+    s2Headers.length,
+    excelTheme,
+    s2Headers.length - 1
+  );
+
+  wsManual.columns = s2Headers.map((h, i) => {
+    if (i === 0) return { width: 16 };
+    if (h === 'TOTAL REV') return { width: 20 };
+    if (h === 'CASH' || h === 'VISA' || h === 'الفرق') return { width: 16 };
+    if (h === 'COPON / C.L' || h === 'الحالة') return { width: 18 };
+    return { width: 18 };
   });
 
   // =========================================================================
-  // Sheet 3: الشيت التالت - التسوية (Empty when manual is empty or 0 variance)
+  // Sheet 4 (Hidden Reference): كتالوج الأصناف الحقيقي من الـ API مرتباً حسب اللعبة
+  // =========================================================================
+  const catalogSheetName = sheetNames.catalog || 'كتالوج الأصناف';
+  const effectiveCatalogRaw: CatalogItemEntry[] = [...catalogItems];
+  if (effectiveCatalogRaw.length === 0) {
+    const seen = new Set<string>();
+    for (const r of settlementRows) {
+      if (!r.itemName || r.unitCode === 'EGP' || seen.has(r.itemName)) continue;
+      seen.add(r.itemName);
+      effectiveCatalogRaw.push({
+        itemCode: r.itemCode,
+        itemName: r.itemName,
+        unitCode: r.unitCode || '1',
+        unitName: r.unitName || 'تذكرة',
+        unitPrice: r.unitPrice || 0,
+        rideColumn: '',
+      });
+    }
+  }
+
+  // ترتيب الكتالوج حسب اللعبة مع إعطاء الأولوية القصوى للتذاكر القياسية النظيفة قبل أصناف الشركات/البترول/العروض
+  const isSponsorOrPromoItem = (name: string) =>
+    /بتروجلف|جنوب الواد|بترول|شرك|شركات|عاملين|استبدال|سييب|خصم|مجامله|مجاملة|جروب|\blg\b|بدل|بدر الدين|offer|compo|silver|family|تامين|تأمين|ايجار|إيجار|مرافق/i.test(
+      String(name || '')
+    );
+
+  const effectiveCatalog = [...effectiveCatalogRaw].sort((a, b) => {
+    const rA = a.rideColumn || a.gameName || '';
+    const rB = b.rideColumn || b.gameName || '';
+    const idxA = rideColumns.indexOf(rA);
+    const idxB = rideColumns.indexOf(rB);
+    if (idxA !== -1 && idxB !== -1 && idxA !== idxB) return idxA - idxB;
+    if (idxA !== -1 && idxB === -1) return -1;
+    if (idxA === -1 && idxB !== -1) return 1;
+
+    const spA = isSponsorOrPromoItem(a.itemName) ? 1 : 0;
+    const spB = isSponsorOrPromoItem(b.itemName) ? 1 : 0;
+    if (spA !== spB) return spA - spB;
+
+    const p50A = a.unitPrice === 50 ? 0 : 1;
+    const p50B = b.unitPrice === 50 ? 0 : 1;
+    if (p50A !== p50B) return p50A - p50B;
+
+    return a.unitPrice - b.unitPrice || a.itemName.localeCompare(b.itemName, 'ar');
+  });
+
+  const catalogByRide = new Map<string, CatalogItemEntry[]>();
+  for (const item of effectiveCatalog) {
+    const rKey = item.rideColumn || item.gameName || '';
+    if (!rKey) continue;
+    const list = catalogByRide.get(rKey) || [];
+    list.push(item);
+    catalogByRide.set(rKey, list);
+  }
+
+  const wsCatalog = wb.addWorksheet(catalogSheetName, {
+    state: 'hidden',
+    views: [{ rightToLeft: true }],
+  });
+  const catHeaderRow = wsCatalog.addRow([
+    'اسم الصنف',
+    'كود الصنف',
+    'كود الوحدة',
+    'الوحده',
+    'السعر',
+    'اللعبة',
+  ]);
+  applyHeaderRowStyle(catHeaderRow, excelTheme.headerFill, 28);
+  for (const item of effectiveCatalog) {
+    wsCatalog.addRow([
+      item.itemName,
+      item.itemCode,
+      item.unitCode || '1',
+      item.unitName || 'تذكرة',
+      round2(item.unitPrice),
+      item.rideColumn || item.gameName || '',
+    ]);
+  }
+  wsCatalog.columns = [
+    { width: 32 },
+    { width: 16 },
+    { width: 14 },
+    { width: 14 },
+    { width: 14 },
+    { width: 18 },
+  ];
+
+  const catEndRow = Math.max(2, 1 + effectiveCatalog.length);
+  const hasCatalogData = effectiveCatalog.length > 0;
+  const escFormulaStr = (s: string) => String(s || '').replace(/"/g, '""');
+
+  // =========================================================================
+  // Sheet 5 (Hidden Helper): مراقبة الفروق 1-to-1 بترقيم تسلسلي للفروق غير الصفرية فقط
+  // =========================================================================
+  const manualSheetName = sheetNames.manual || 'الكاش والخزنة';
+  const systemRowIndexByDate = new Map<string, number>();
+  systemBreakdownRows.forEach((sRow, idx) => {
+    systemRowIndexByDate.set(sRow.date, s1StartDataRow + idx);
+  });
+  const dailyRowIndexByDate = new Map<string, number>();
+  dailyRows.forEach((d, idx) => {
+    dailyRowIndexByDate.set(d.date, s2StartDataRow + idx);
+  });
+
+  const orderedDates =
+    dailyRows.length > 0
+      ? dailyRows.map((d) => d.date)
+      : systemBreakdownRows.map((s) => s.date);
+
+  const trackerSheetName = 'مراقبة الفروق';
+  const wsTracker = wb.addWorksheet(trackerSheetName, {
+    state: 'hidden',
+    views: [{ rightToLeft: true }],
+  });
+  wsTracker.addRow(['التاريخ', 'اللعبة', 'الفرق', 'الترتيب']);
+
+  let trackerRowCursor = 2;
+  for (const date of orderedDates) {
+    const s1RowNum = systemRowIndexByDate.get(date);
+    const s2RowNum = dailyRowIndexByDate.get(date);
+    if (s1RowNum === undefined || s2RowNum === undefined) continue;
+
+    for (let rIdx = 0; rIdx < rideColumns.length; rIdx++) {
+      const rideCol = rideColumns[rIdx];
+      const excelColLetter = wsManual.getColumn(2 + rIdx).letter; // B..O
+      const tRow = trackerRowCursor++;
+      const varianceFormula = `IF(COUNT('${manualSheetName}'!${excelColLetter}${s2RowNum})=0,0,'${systemSheetName}'!${excelColLetter}${s1RowNum}-'${manualSheetName}'!${excelColLetter}${s2RowNum})`;
+      const rankFormula = `IF(C${tRow}=0,0,COUNTIF($C$2:C${tRow},"<>0"))`;
+
+      wsTracker.addRow([
+        formatDateDisplay(date),
+        rideCol,
+        { formula: varianceFormula, result: 0 },
+        { formula: rankFormula, result: 0 },
+      ]);
+    }
+  }
+  const trackerLastRow = Math.max(2, trackerRowCursor - 1);
+  const totalPairs = Math.max(0, trackerRowCursor - 2);
+
+  // =========================================================================
+  // Sheet 3: الشيت التالت - التسوية (صفوف مضغوطة تبدأ من الصف 2 وتترص تحت بعضها مباشرة)
   // =========================================================================
   const s3Headers = [
+    'التاريخ',
+    'اللعبة',
+    'الفرق',
     'كود الصنف',
     'اسم الصنف',
     'كود الوحدة',
@@ -444,6 +767,7 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
     'الكمية',
     'السعر',
     'الاجمالي',
+    'ملاحظات',
   ];
   const wsSettlement = wb.addWorksheet(
     sheetNames.settlement || 'الشيت التالت - التسوية',
@@ -453,22 +777,137 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
     }
   );
   const s3HeaderRow = wsSettlement.addRow(s3Headers);
-  applyHeaderRowStyle(s3HeaderRow, excelTheme.headerFill);
+  applyHeaderRowStyle(s3HeaderRow, excelTheme.headerFill, 32);
 
-  // يبقى الشيت التالت فارغاً تماماً في حال عدم وجود صفوف تسوية فعلية
-  for (const r of settlementRows) {
+  // توليد صفوف تسوية مضغوطة تبدأ من الصف 2 (Row 2, 3, 4...) وتسحب أي فرق غير صفري بالترتيب مباشرة
+  const compactRowCount = totalPairs > 0 ? Math.min(100, totalPairs) : 0;
+  for (let i = 0; i < compactRowCount; i++) {
+    const excelRowNum = 2 + i;
+    const rankExpr = `ROW()-1`;
+
+    const dateFormula = `IFERROR(INDEX('${trackerSheetName}'!$A$2:$A$${trackerLastRow},MATCH(${rankExpr},'${trackerSheetName}'!$D$2:$D$${trackerLastRow},0)),"")`;
+    const rideFormula = `IFERROR(INDEX('${trackerSheetName}'!$B$2:$B$${trackerLastRow},MATCH(${rankExpr},'${trackerSheetName}'!$D$2:$D$${trackerLastRow},0)),"")`;
+    const varianceFormula = `IFERROR(INDEX('${trackerSheetName}'!$C$2:$C$${trackerLastRow},MATCH(${rankExpr},'${trackerSheetName}'!$D$2:$D$${trackerLastRow},0)),"")`;
+
+    const itemNameFormula = hasCatalogData
+      ? `IF($C${excelRowNum}="","",IFERROR(INDEX('${catalogSheetName}'!$A$2:$A$${catEndRow},MATCH($B${excelRowNum},'${catalogSheetName}'!$F$2:$F$${catEndRow},0)),""))`
+      : `IF($C${excelRowNum}="","","")`;
+
+    const itemCodeFormula = hasCatalogData
+      ? `IF($C${excelRowNum}="","",IFERROR(INDEX('${catalogSheetName}'!$B$2:$B$${catEndRow},MATCH($E${excelRowNum},'${catalogSheetName}'!$A$2:$A$${catEndRow},0)),""))`
+      : `IF($C${excelRowNum}="","","")`;
+
+    const unitCodeFormula = hasCatalogData
+      ? `IF($C${excelRowNum}="","",IFERROR(INDEX('${catalogSheetName}'!$C$2:$C$${catEndRow},MATCH($E${excelRowNum},'${catalogSheetName}'!$A$2:$A$${catEndRow},0)),"1"))`
+      : `IF($C${excelRowNum}="","","1")`;
+
+    const unitNameFormula = hasCatalogData
+      ? `IF($C${excelRowNum}="","",IFERROR(INDEX('${catalogSheetName}'!$D$2:$D$${catEndRow},MATCH($E${excelRowNum},'${catalogSheetName}'!$A$2:$A$${catEndRow},0)),"تذكرة"))`
+      : `IF($C${excelRowNum}="","","تذكرة")`;
+
+    const unitPriceFormula = hasCatalogData
+      ? `IF($C${excelRowNum}="","",IFERROR(INDEX('${catalogSheetName}'!$E$2:$E$${catEndRow},MATCH($E${excelRowNum},'${catalogSheetName}'!$A$2:$A$${catEndRow},0)),0))`
+      : `IF($C${excelRowNum}="","",0)`;
+
+    const qtyFormula = `IF($C${excelRowNum}="","",IF($I${excelRowNum}<=0,0,TRUNC($C${excelRowNum}/$I${excelRowNum})))`;
+    const totalFormula = `IF($C${excelRowNum}="","",$H${excelRowNum}*$I${excelRowNum})`;
+    const notesFormula = `IF($C${excelRowNum}="","",IF($I${excelRowNum}<=0,"يرجى تحديد السعر",IF(MOD(ABS($C${excelRowNum}),$I${excelRowNum})=0,"مقفل بالكامل","متبقي "&ROUND(MOD(ABS($C${excelRowNum}),$I${excelRowNum}),2)&" جنيه")))`;
+
     const row = wsSettlement.addRow([
-      r.itemCode,
-      r.itemName,
-      r.unitCode,
-      r.unitName,
-      r.quantity,
-      r.unitPrice,
-      r.total,
+      { formula: dateFormula, result: '' },
+      { formula: rideFormula, result: '' },
+      { formula: varianceFormula, result: '' },
+      { formula: itemCodeFormula, result: '' },
+      { formula: itemNameFormula, result: '' },
+      { formula: unitCodeFormula, result: '' },
+      { formula: unitNameFormula, result: '' },
+      { formula: qtyFormula, result: '' },
+      { formula: unitPriceFormula, result: '' },
+      { formula: totalFormula, result: '' },
+      { formula: notesFormula, result: '' },
     ]);
+    row.height = 22;
+
+    if (hasCatalogData) {
+      row.getCell(5).dataValidation = {
+        type: 'list',
+        allowBlank: true,
+        formulae: [
+          `OFFSET('${catalogSheetName}'!$A$2,MATCH(B${excelRowNum},'${catalogSheetName}'!$F$2:$F$${catEndRow},0)-1,0,COUNTIF('${catalogSheetName}'!$F$2:$F$${catEndRow},B${excelRowNum}),1)`,
+        ],
+      };
+    }
+
     row.eachCell((cell, colNumber) => {
-      cell.font = { name: 'Tahoma', size: 10 };
-      if (colNumber >= 5) {
+      cell.font = {
+        name: 'Times New Roman',
+        size: 11,
+        bold: colNumber === 3 || colNumber === 10,
+      };
+      if (colNumber === 3) {
+        cell.numFmt = '#,##0.00;-#,##0.00;""';
+        cell.alignment = { horizontal: 'right', vertical: 'middle' };
+      } else if (colNumber >= 8 && colNumber <= 10) {
+        cell.numFmt = '#,##0.00';
+        cell.alignment = { horizontal: 'right', vertical: 'middle' };
+      } else {
+        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      }
+      cell.border = THIN_BLACK_BORDER;
+    });
+  }
+
+  const s3LastDataRow = 1 + compactRowCount;
+  if (s3LastDataRow >= 2) {
+    wsSettlement.autoFilter = {
+      from: { row: 1, column: 1 },
+      to: { row: s3LastDataRow, column: s3Headers.length },
+    };
+
+    wsSettlement.addConditionalFormatting({
+      ref: `K2:K${s3LastDataRow}`,
+      rules: [
+        {
+          type: 'containsText',
+          operator: 'containsText',
+          text: 'متبقي',
+          priority: 1,
+          style: {
+            fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: 'FFFEE2E2' } },
+            font: { bold: true, color: { argb: 'FF991B1B' } },
+          },
+        },
+      ],
+    });
+
+    const footerRow = wsSettlement.addRow([
+      'TOTAL',
+      '',
+      { formula: `SUBTOTAL(9,C2:C${s3LastDataRow})` },
+      '',
+      '',
+      '',
+      '',
+      { formula: `SUBTOTAL(9,H2:H${s3LastDataRow})` },
+      '',
+      { formula: `SUBTOTAL(9,J2:J${s3LastDataRow})` },
+      '',
+    ]);
+    footerRow.height = 30;
+    footerRow.eachCell((cell, colNumber) => {
+      cell.font = {
+        name: 'Times New Roman',
+        size: 12,
+        bold: true,
+        color: { argb: excelTheme.footerFont },
+      };
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: excelTheme.footerFill },
+      };
+      cell.border = DOUBLE_BOTTOM_BLACK_BORDER;
+      if (colNumber === 3 || colNumber === 8 || colNumber === 10) {
         cell.numFmt = '#,##0.00';
         cell.alignment = { horizontal: 'right', vertical: 'middle' };
       } else {
@@ -476,14 +915,19 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
       }
     });
   }
+
   wsSettlement.columns = [
+    { width: 14 },
     { width: 16 },
+    { width: 15 },
+    { width: 14 },
     { width: 32 },
-    { width: 14 },
-    { width: 14 },
+    { width: 13 },
+    { width: 13 },
     { width: 14 },
     { width: 14 },
     { width: 16 },
+    { width: 34 },
   ];
 
   return wb.xlsx.writeBuffer();

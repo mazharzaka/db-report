@@ -14,12 +14,14 @@ import {
   Calendar,
   Save,
   Landmark,
+  ChevronDown,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/dashboard/ThemeToggle';
 import { FinancialDatePicker } from '@/components/ui/FinancialDatePicker';
 import { getSectorTheme } from '@/lib/sectorTheme';
 import {
   buildThreeSheetReconciliationWorkbook,
+  CatalogItemEntry,
   DailyReconciliationRow,
   ManualInputEntry,
   parseDelimitedManualText,
@@ -55,10 +57,41 @@ interface CompareResponse {
 const fmtMoney = (n: number) =>
   new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n || 0);
 
+const STORAGE_KEY_PREFIX = 'majorRidesReconciliation:v1:';
+
+interface PersistedRangeState {
+  dailyCashMap?: Record<string, string>;
+  rows?: SettlementSheetRow[];
+  settlementMode?: 'egp' | 'tickets';
+  tolerance?: number;
+}
+
+function readPersistedRange(sDate: string, eDate: string): PersistedRangeState | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(`${STORAGE_KEY_PREFIX}${sDate}_${eDate}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PersistedRangeState;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writePersistedRange(sDate: string, eDate: string, state: PersistedRangeState) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(`${STORAGE_KEY_PREFIX}${sDate}_${eDate}`, JSON.stringify(state));
+  } catch {
+    // تجاهل امتلاء localStorage
+  }
+}
+
 export function MajorRidesReconciliationDashboard() {
   const [startDate, setStartDate] = useState('2026-11-01');
   const [endDate, setEndDate] = useState('2026-11-30');
   const [tolerance, setTolerance] = useState(0.5);
+  const [settlementMode, setSettlementMode] = useState<'egp' | 'tickets'>('egp');
   const [pasteText, setPasteText] = useState('');
   const [dailyCashMap, setDailyCashMap] = useState<Record<string, string>>({});
   const [hasUnsavedCashEdits, setHasUnsavedCashEdits] = useState(false);
@@ -68,6 +101,28 @@ export function MajorRidesReconciliationDashboard() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sourceLabel, setSourceLabel] = useState<string>('إدخال يدوي مباشر أو استيراد شيت');
+  const [hydratedRangeKey, setHydratedRangeKey] = useState<string>('');
+  const [catalogItems, setCatalogItems] = useState<CatalogItemEntry[]>([]);
+  const [activePickerRowId, setActivePickerRowId] = useState<string | null>(null);
+  const [pickerSearch, setPickerSearch] = useState<string>('');
+
+  // جلب كتالوج أصناف الألعاب الكبرى الحقيقي من الـ API مرة واحدة
+  useEffect(() => {
+    let active = true;
+    fetch('/api/reports/rides-reconciliation/catalog')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (active && json?.success && Array.isArray(json.items)) {
+          setCatalogItems(json.items as CatalogItemEntry[]);
+        }
+      })
+      .catch(() => {
+        // تجاهل الخطأ غير الحرج مع إبقاء الإدخال اليدوي متاحاً
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const buildManualEntriesFromMap = useCallback((cashMap: Record<string, string>): ManualInputEntry[] => {
     const entries: ManualInputEntry[] = [];
@@ -88,12 +143,18 @@ export function MajorRidesReconciliationDashboard() {
       eDate = endDate,
       cashMap = dailyCashMap,
       tol = tolerance,
+      mode = settlementMode,
+      preserveExistingRows = true,
+      existingRowsOverride,
       markSaved = false,
     }: {
       sDate?: string;
       eDate?: string;
       cashMap?: Record<string, string>;
       tol?: number;
+      mode?: 'egp' | 'tickets';
+      preserveExistingRows?: boolean;
+      existingRowsOverride?: SettlementSheetRow[];
       markSaved?: boolean;
     } = {}): Promise<{
       systemBreakdown: SystemBreakdownRow[];
@@ -113,6 +174,7 @@ export function MajorRidesReconciliationDashboard() {
             endDate: eDate,
             manualEntries,
             tolerance: tol,
+            settlementMode: mode,
           }),
         });
         const json = (await res.json()) as CompareResponse & { message?: string };
@@ -122,9 +184,11 @@ export function MajorRidesReconciliationDashboard() {
         setResult(json);
 
         // الحفاظ على تعديلات المحاسب في الشيت التالت للأيام التي لم يتغير فرقها
-        const prevByDate = new Map(rows.map((r) => [r.date, r]));
+        const baseRows = existingRowsOverride ?? rows;
+        const prevById = new Map(baseRows.map((r) => [r.id, r]));
         const nextSettlement = (json.settlementRows || []).map((incoming) => {
-          const existing = prevByDate.get(incoming.date);
+          if (!preserveExistingRows) return incoming;
+          const existing = prevById.get(incoming.id);
           if (existing && Math.abs(existing.difference - incoming.difference) < 0.01) {
             return {
               ...incoming,
@@ -162,14 +226,47 @@ export function MajorRidesReconciliationDashboard() {
         setLoading(false);
       }
     },
-    [startDate, endDate, dailyCashMap, tolerance, buildManualEntriesFromMap, rows]
+    [startDate, endDate, dailyCashMap, tolerance, settlementMode, buildManualEntriesFromMap, rows]
   );
 
-  // تحميل تقرير الأساس (الألعاب الكبرى) تلقائياً عند فتح الصفحة
+  // تحميل المسودة المحفوظة وتقرير الأساس تلقائياً عند فتح الصفحة أو تغيير نطاق التاريخ
   useEffect(() => {
-    runCompare({ sDate: startDate, eDate: endDate, cashMap: {}, tol: tolerance });
+    const rangeKey = `${startDate}_${endDate}`;
+    const saved = readPersistedRange(startDate, endDate);
+    const initialCash = saved?.dailyCashMap || {};
+    const initialMode = saved?.settlementMode === 'tickets' ? 'tickets' : 'egp';
+    const initialTol = typeof saved?.tolerance === 'number' ? saved.tolerance : tolerance;
+    const initialRows = Array.isArray(saved?.rows) ? saved.rows : [];
+
+    setDailyCashMap(initialCash);
+    setSettlementMode(initialMode);
+    if (typeof saved?.tolerance === 'number') setTolerance(saved.tolerance);
+    setRows(initialRows);
+    setHasUnsavedCashEdits(false);
+    setHydratedRangeKey(rangeKey);
+
+    runCompare({
+      sDate: startDate,
+      eDate: endDate,
+      cashMap: initialCash,
+      tol: initialTol,
+      mode: initialMode,
+      preserveExistingRows: true,
+      existingRowsOverride: initialRows,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [startDate, endDate]);
+
+  // حفظ تلقائي في localStorage لكل نطاق تاريخ
+  useEffect(() => {
+    if (hydratedRangeKey !== `${startDate}_${endDate}`) return;
+    writePersistedRange(startDate, endDate, {
+      dailyCashMap,
+      rows,
+      settlementMode,
+      tolerance,
+    });
+  }, [startDate, endDate, hydratedRangeKey, dailyCashMap, rows, settlementMode, tolerance]);
 
   const mergeEntriesIntoCashMap = (parsed: ManualInputEntry[]) => {
     const totalsByDate = new Map<string, number>();
@@ -234,12 +331,26 @@ export function MajorRidesReconciliationDashboard() {
     setHasUnsavedCashEdits(true);
   };
 
+  const handleSettlementModeSwitch = (nextMode: 'egp' | 'tickets') => {
+    if (nextMode === settlementMode) return;
+    setSettlementMode(nextMode);
+    runCompare({
+      sDate: startDate,
+      eDate: endDate,
+      cashMap: dailyCashMap,
+      tol: tolerance,
+      mode: nextMode,
+      preserveExistingRows: false,
+    });
+  };
+
   const handleSaveAndPushToThirdSheet = () => {
     runCompare({
       sDate: startDate,
       eDate: endDate,
       cashMap: dailyCashMap,
       tol: tolerance,
+      mode: settlementMode,
       markSaved: true,
     });
   };
@@ -257,6 +368,7 @@ export function MajorRidesReconciliationDashboard() {
         eDate: endDate,
         cashMap: dailyCashMap,
         tol: tolerance,
+        mode: settlementMode,
         markSaved: true,
       });
       if (!synced) return;
@@ -272,6 +384,7 @@ export function MajorRidesReconciliationDashboard() {
       rideColumns: rideColumnsData,
       dailyRows: dailyData,
       settlementRows: settlementData,
+      catalogItems,
       dailyCashMap,
       tolerance,
       startDate,
@@ -295,6 +408,76 @@ export function MajorRidesReconciliationDashboard() {
       })
     );
   };
+
+  const getSortedCatalogForRow = useCallback(
+    (absDifference: number) => {
+      return [...catalogItems].sort((a, b) => {
+        const aExact =
+          a.unitPrice > 0 &&
+          absDifference >= a.unitPrice - 0.01 &&
+          Math.abs(absDifference - Math.round(absDifference / a.unitPrice) * a.unitPrice) < 0.01;
+        const bExact =
+          b.unitPrice > 0 &&
+          absDifference >= b.unitPrice - 0.01 &&
+          Math.abs(absDifference - Math.round(absDifference / b.unitPrice) * b.unitPrice) < 0.01;
+        if (aExact !== bExact) return aExact ? -1 : 1;
+        return a.itemName.localeCompare(b.itemName, 'ar');
+      });
+    },
+    [catalogItems]
+  );
+
+  const applyCatalogItemToRow = useCallback((rowId: string, item: CatalogItemEntry) => {
+    setRows((prev) =>
+      prev.map((r) => {
+        if (r.id !== rowId) return r;
+        const absDiff = Math.abs(r.difference);
+        const sign = r.difference < 0 ? -1 : 1;
+        const price = round2(item.unitPrice);
+        const isExact =
+          price > 0 &&
+          absDiff >= price - 0.01 &&
+          Math.abs(absDiff - Math.round(absDiff / price) * price) < 0.01;
+        const rawQty =
+          price > 0 ? (isExact ? Math.round(absDiff / price) : round2(absDiff / price)) : 1;
+        const signedQty = round2(rawQty * sign);
+        const total = round2(signedQty * price);
+        return {
+          ...r,
+          itemCode: item.itemCode,
+          itemName: item.itemName,
+          unitCode: item.unitCode || '1',
+          unitName: item.unitName || 'تذكرة',
+          unitPrice: price,
+          quantity: signedQty,
+          total,
+          suggestionNote: isExact
+            ? `مطابقة تامة: ${Math.abs(signedQty)} × ${price} = ${Math.abs(total)} ج.م`
+            : `كتالوج: ${item.gameName || item.rideColumn || 'الألعاب الكبرى'} (${price} ج.م)`,
+        };
+      })
+    );
+    setActivePickerRowId(null);
+  }, []);
+
+  const cycleCatalogItemForRow = useCallback(
+    (rowId: string, direction: 1 | -1) => {
+      const targetRow = rows.find((r) => r.id === rowId);
+      if (!targetRow || catalogItems.length === 0) return;
+      const ordered = getSortedCatalogForRow(Math.abs(targetRow.difference));
+      const curIdx = ordered.findIndex(
+        (c) => c.itemCode === targetRow.itemCode && c.itemName === targetRow.itemName
+      );
+      const nextIdx =
+        curIdx === -1
+          ? direction === 1
+            ? 0
+            : ordered.length - 1
+          : (curIdx + direction + ordered.length) % ordered.length;
+      applyCatalogItemToRow(rowId, ordered[nextIdx]);
+    },
+    [rows, catalogItems.length, getSortedCatalogForRow, applyCatalogItemToRow]
+  );
 
   const settlementSum = useMemo(
     () => rows.reduce((acc, r) => acc + (Number(r.total) || 0), 0),
@@ -360,23 +543,54 @@ export function MajorRidesReconciliationDashboard() {
             onChange={(s, e) => {
               setStartDate(s);
               setEndDate(e);
-              runCompare({ sDate: s, eDate: e, cashMap: dailyCashMap, tol: tolerance });
             }}
             disabled={loading}
             sectorType={2}
           />
 
-          <label className="text-xs space-y-1 block">
-            <span className="text-slate-500 dark:text-zinc-400">هامش التطابق (ج.م) — ما دونه يُعتبر مطابقاً ويُستبعد</span>
-            <input
-              type="number"
-              step="0.1"
-              min="0"
-              value={tolerance}
-              onChange={(e) => setTolerance(Number(e.target.value) || 0)}
-              className="w-40 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-sm dark:border-zinc-700 dark:bg-zinc-950"
-            />
-          </label>
+          <div className="flex flex-wrap items-end gap-4">
+            <label className="text-xs space-y-1 block">
+              <span className="text-slate-500 dark:text-zinc-400">هامش التطابق (ج.م) — ما دونه يُعتبر مطابقاً ويُستبعد</span>
+              <input
+                type="number"
+                step="0.1"
+                min="0"
+                value={tolerance}
+                onChange={(e) => setTolerance(Number(e.target.value) || 0)}
+                className="w-40 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-sm dark:border-zinc-700 dark:bg-zinc-950"
+              />
+            </label>
+
+            <div className="text-xs space-y-1">
+              <span className="text-slate-500 dark:text-zinc-400 block">طريقة التسوية في الشيت التالت</span>
+              <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 dark:border-zinc-700 dark:bg-zinc-950">
+                <button
+                  type="button"
+                  onClick={() => handleSettlementModeSwitch('egp')}
+                  disabled={loading}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                    settlementMode === 'egp'
+                      ? 'bg-orange-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                  }`}
+                >
+                  تسوية بالجنيه (EGP)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSettlementModeSwitch('tickets')}
+                  disabled={loading}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                    settlementMode === 'tickets'
+                      ? 'bg-orange-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                  }`}
+                >
+                  تسوية بالتذاكر
+                </button>
+              </div>
+            </div>
+          </div>
 
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-orange-300 bg-orange-50 px-3.5 py-2 text-xs font-bold text-orange-700 hover:bg-orange-100 dark:border-orange-800 dark:bg-orange-950/40 dark:text-orange-300">
@@ -663,13 +877,109 @@ export function MajorRidesReconciliationDashboard() {
                           className="w-24 rounded border border-slate-300 px-2 py-1 font-mono dark:border-zinc-700 dark:bg-zinc-950"
                         />
                       </td>
-                      <td className="p-2 min-w-[180px]">
-                        <input
-                          value={r.itemName}
-                          placeholder="اسم الصنف"
-                          onChange={(e) => updateRowField(r.id, { itemName: e.target.value })}
-                          className="w-full rounded border border-slate-300 px-2 py-1 dark:border-zinc-700 dark:bg-zinc-950"
-                        />
+                      <td className="p-2 min-w-[230px] space-y-1 relative">
+                        <div className="flex items-center gap-1">
+                          <input
+                            value={r.itemName}
+                            placeholder="اسم الصنف (اضغط + / - أو Space)"
+                            onChange={(e) => updateRowField(r.id, { itemName: e.target.value })}
+                            onKeyDown={(e) => {
+                              if (e.key === '+' || e.key === '=') {
+                                e.preventDefault();
+                                cycleCatalogItemForRow(r.id, 1);
+                              } else if (e.key === '-') {
+                                e.preventDefault();
+                                cycleCatalogItemForRow(r.id, -1);
+                              } else if (e.key === ' ' && (!r.itemName.trim() || e.ctrlKey)) {
+                                e.preventDefault();
+                                setActivePickerRowId(activePickerRowId === r.id ? null : r.id);
+                                setPickerSearch('');
+                              } else if (e.key === 'Escape') {
+                                setActivePickerRowId(null);
+                              }
+                            }}
+                            className="w-full rounded border border-slate-300 px-2 py-1 dark:border-zinc-700 dark:bg-zinc-950"
+                          />
+                          {catalogItems.length > 0 && (
+                            <button
+                              type="button"
+                              title="اختيار من أصناف الكتالوج (+ / - للتبديل، Space للفتح)"
+                              onClick={() => {
+                                setActivePickerRowId(activePickerRowId === r.id ? null : r.id);
+                                setPickerSearch('');
+                              }}
+                              className="shrink-0 rounded border border-slate-300 bg-slate-50 p-1 text-slate-600 hover:bg-orange-50 hover:text-orange-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                            >
+                              <ChevronDown className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        {activePickerRowId === r.id && catalogItems.length > 0 && (
+                          <div className="absolute right-0 top-10 z-30 w-80 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-zinc-700 dark:bg-zinc-900">
+                            <input
+                              autoFocus
+                              value={pickerSearch}
+                              onChange={(e) => setPickerSearch(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape') setActivePickerRowId(null);
+                              }}
+                              placeholder="ابحث باسم الصنف أو اللعبة..."
+                              className="mb-2 w-full rounded-lg border border-slate-300 px-2.5 py-1 text-xs dark:border-zinc-700 dark:bg-zinc-950"
+                            />
+                            <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-zinc-800">
+                              {getSortedCatalogForRow(Math.abs(r.difference))
+                                .filter((c) => {
+                                  const q = pickerSearch.trim().toLowerCase();
+                                  if (!q) return true;
+                                  return (
+                                    c.itemName.toLowerCase().includes(q) ||
+                                    c.itemCode.toLowerCase().includes(q) ||
+                                    (c.gameName || '').toLowerCase().includes(q)
+                                  );
+                                })
+                                .slice(0, 30)
+                                .map((c) => {
+                                  const absDiff = Math.abs(r.difference);
+                                  const isExact =
+                                    c.unitPrice > 0 &&
+                                    absDiff >= c.unitPrice - 0.01 &&
+                                    Math.abs(absDiff - Math.round(absDiff / c.unitPrice) * c.unitPrice) < 0.01;
+                                  return (
+                                    <button
+                                      key={`${c.itemCode}_${c.itemName}`}
+                                      type="button"
+                                      onClick={() => applyCatalogItemToRow(r.id, c)}
+                                      className="flex w-full items-center justify-between gap-2 px-2 py-1.5 text-right text-[11px] hover:bg-orange-50 dark:hover:bg-orange-950/30"
+                                    >
+                                      <div className="min-w-0">
+                                        <div className="truncate font-bold text-slate-800 dark:text-zinc-100">
+                                          {c.itemName}
+                                        </div>
+                                        <div className="text-[10px] text-slate-500">
+                                          {c.gameName || c.rideColumn || 'الألعاب الكبرى'} • كود {c.itemCode}
+                                        </div>
+                                      </div>
+                                      <div className="shrink-0 text-left">
+                                        <div className="font-mono font-bold text-orange-600 dark:text-orange-400">
+                                          {fmtMoney(c.unitPrice)}
+                                        </div>
+                                        {isExact && (
+                                          <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                            مطابقة تامة ({Math.round(absDiff / c.unitPrice)}×)
+                                          </span>
+                                        )}
+                                      </div>
+                                    </button>
+                                  );
+                                })}
+                            </div>
+                          </div>
+                        )}
+                        {r.suggestionNote && (
+                          <div className="text-[10px] text-slate-500 dark:text-zinc-400">
+                            {r.suggestionNote}
+                          </div>
+                        )}
                       </td>
                       <td className="p-2">
                         <input

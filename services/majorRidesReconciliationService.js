@@ -139,7 +139,10 @@ export async function fetchMajorRidesCatalog({ bypassCache = false } = {}) {
     }
 
     const req = createRequest(pool, 20000);
-    const ph = bindIntList(req, "mc", targetBranchCodes);
+    const catalogBranches = targetBranchCodes.includes(102)
+      ? targetBranchCodes
+      : [...targetBranchCodes, 102];
+    const ph = bindIntList(req, "mc", catalogBranches);
 
     const res = await req.query(`
       SELECT
@@ -148,12 +151,14 @@ export async function fetchMajorRidesCatalog({ bypassCache = false } = {}) {
         CAST(it.[code] AS VARCHAR(50)) AS [item_Code],
         it.[name_a] AS [item_name],
         gi.[name_a] AS [Groupitem_name],
-        ISNULL(it.[Price], 0) AS [CatalogPrice]
+        LTRIM(RTRIM(CAST(ISNULL(it.[unit_code], '1') AS NVARCHAR(50)))) AS [UnitCode],
+        ROUND(ISNULL(it.[SALPrice], 0) * (1.0 + ISNULL(it.[Sels_Tax], 0) / 100.0), 2) AS [CatalogPrice]
       FROM [dbo].[items] it WITH (NOLOCK)
       LEFT JOIN [dbo].[Groupitem] gi WITH (NOLOCK)
         ON gi.[code] = it.[Group_code] AND gi.[Branch_Code] = it.[BranchCode]
       WHERE it.[BranchCode] IN (${ph})
-        AND ISNULL(it.[Price], 0) > 0
+        AND ISNULL(it.[Stopitem], 0) = 0
+        AND ISNULL(it.[SALPrice], 0) > 0
       ORDER BY it.[name_a];
     `);
 
@@ -161,6 +166,12 @@ export async function fetchMajorRidesCatalog({ bypassCache = false } = {}) {
     for (const row of res.recordset || []) {
       const bCode = Number(row.Branch_Code);
       const bType = branchTypeMap.get(bCode) ?? 2;
+      if (bCode === 102) {
+        const gCode = Number(row.Group_code);
+        const gLow = String(row.Groupitem_name ?? "").toLowerCase();
+        if (bType === 2 || bType === 3) continue;
+        if (gCode !== 3 && !gLow.includes("gold")) continue;
+      }
       const routed = routeItemToSectorAndGame({
         branchCode: bCode,
         branchType: bType,
@@ -175,22 +186,47 @@ export async function fetchMajorRidesCatalog({ bypassCache = false } = {}) {
       const itemCode = String(row.item_Code || routed.gameCode || "").trim();
       const itemName = String(row.item_name || routed.gameName || "").trim();
       const price = round2(row.CatalogPrice);
-      const key = `${itemCode}\u0000${itemName}`;
+      const rideColumn = matchMajorRideColumn(itemName, routed.gameCode);
+      if (!rideColumn) continue;
+
+      const unitCode = String(row.UnitCode || "1").trim() || "1";
+      const key = `${rideColumn}\u0000${itemCode}\u0000${itemName}`;
 
       if (!catalogMap.has(key)) {
         catalogMap.set(key, {
+          branchCode: String(bCode),
           itemCode,
           itemName,
           gameCode: routed.gameCode,
           gameName: routed.gameName,
-          unitCode: "1",
+          rideColumn,
+          unitCode,
           unitName: "تذكرة",
           unitPrice: price,
         });
       }
     }
 
-    const items = [...catalogMap.values()];
+    const isSecondaryPromoName = (name) =>
+      /شركات|عاملين|استبدال|سييب|خصم|مجامله|مجاملة|جروب|\blg\b|بدل|بدر الدين|offer|compo|silver|family|تامين|تأمين|ايجار|إيجار|مرافق/i.test(
+        String(name || "")
+      );
+
+    const items = [...catalogMap.values()].sort((a, b) => {
+      const idxA = MAJOR_RIDE_COLUMNS.indexOf(a.rideColumn);
+      const idxB = MAJOR_RIDE_COLUMNS.indexOf(b.rideColumn);
+      if (idxA !== idxB) return idxA - idxB;
+      const secA = isSecondaryPromoName(a.itemName) ? 1 : 0;
+      const secB = isSecondaryPromoName(b.itemName) ? 1 : 0;
+      if (secA !== secB) return secA - secB;
+      const pref50A = a.unitPrice === 50 ? 0 : 1;
+      const pref50B = b.unitPrice === 50 ? 0 : 1;
+      if (pref50A !== pref50B) return pref50A - pref50B;
+      const roundA = a.unitPrice >= 20 && a.unitPrice % 5 === 0 ? 0 : 1;
+      const roundB = b.unitPrice >= 20 && b.unitPrice % 5 === 0 ? 0 : 1;
+      if (roundA !== roundB) return roundA - roundB;
+      return a.unitPrice - b.unitPrice || a.itemName.localeCompare(b.itemName, "ar");
+    });
     majorRidesCatalogCache = { items, expiresAt: Date.now() + CATALOG_TTL_MS };
     return items;
   } catch (err) {
@@ -199,10 +235,64 @@ export async function fetchMajorRidesCatalog({ bypassCache = false } = {}) {
   }
 }
 
+function buildEgpSettlementRow({
+  id,
+  date,
+  systemTotal,
+  manualTotal,
+  difference,
+  amount,
+  rideName = "",
+  note = "",
+}) {
+  const signedAmount = round2(difference < 0 ? -Math.abs(amount) : Math.abs(amount));
+  const directionLabel = difference >= 0 ? "زيادة خزنة" : "عجز خزنة";
+  return {
+    id,
+    date,
+    systemTotal,
+    manualTotal,
+    difference,
+    itemCode: "EGP",
+    itemName: rideName ? `تسوية بالجنيه — ${rideName}` : `تسوية بالجنيه (${directionLabel})`,
+    unitCode: "EGP",
+    unitName: "جنيه",
+    quantity: signedAmount,
+    unitPrice: 1,
+    total: signedAmount,
+    suggestionNote: note || `${directionLabel}: ${Math.abs(signedAmount).toFixed(2)} ج.م`,
+    isSuggestion: true,
+    reviewStatus: "draft_review",
+  };
+}
+
 function suggestTicketBreakdown({ absDifference, rideName = "", dayRides = [], catalog = [] }) {
   const normRide = normalizeText(rideName);
 
-  // 1. مطابقة مباشرة باسم اللعبة في مبيعات اليوم أو الكتالوج (مثلاً R.Coaster بسعر تذكرة 50 -> 50 * 20 = 1000)
+  const buildSplitResult = (price, itemCode, itemName, unitCode, unitName) => {
+    const wholeUnits = Math.floor(absDifference / price);
+    const remainder = round2(absDifference - wholeUnits * price);
+    if (wholeUnits >= 1) {
+      const ticketsTotal = round2(wholeUnits * price);
+      return {
+        itemCode,
+        itemName,
+        unitCode,
+        unitName,
+        suggestedPrice: price,
+        suggestedQty: wholeUnits,
+        suggestedTotal: ticketsTotal,
+        remainderEgp: remainder > 0.01 ? remainder : 0,
+        suggestionNote:
+          remainder > 0.01
+            ? `${wholeUnits} تذكرة × ${price} = ${ticketsTotal} + متبقي ${remainder} ج.م`
+            : `${wholeUnits} تذكرة × ${price} = ${ticketsTotal}`,
+      };
+    }
+    return null;
+  };
+
+  // 1. مطابقة مباشرة باسم اللعبة في مبيعات اليوم أو الكتالوج
   if (normRide) {
     const matchedDayRide = dayRides.find(
       (r) => normalizeText(r.name).includes(normRide) || normRide.includes(normalizeText(r.name))
@@ -216,80 +306,109 @@ function suggestTicketBreakdown({ absDifference, rideName = "", dayRides = [], c
 
     const priceCandidate = round2(matchedCatalog?.unitPrice || matchedDayRide?.avgTicket || 0);
     if (priceCandidate > 0) {
-      const qty = Math.max(0.01, round2(absDifference / priceCandidate));
-      return {
-        itemCode: matchedCatalog?.itemCode || matchedDayRide?.branchCode || "",
-        itemName: matchedCatalog?.itemName || matchedDayRide?.name || rideName,
-        unitCode: matchedCatalog?.unitCode || "1",
-        unitName: matchedCatalog?.unitName || "تذكرة",
-        suggestedPrice: priceCandidate,
-        suggestedQty: qty,
-        suggestedTotal: round2(qty * priceCandidate),
-      };
+      const split = buildSplitResult(
+        priceCandidate,
+        matchedCatalog?.itemCode || matchedDayRide?.branchCode || "",
+        matchedCatalog?.itemName || matchedDayRide?.name || rideName,
+        matchedCatalog?.unitCode || "1",
+        matchedCatalog?.unitName || "تذكرة"
+      );
+      if (split) return split;
     }
   }
 
-  // 2. البحث عن أقرب سعر تذكرة من ألعاب اليوم أو الكتالوج يقبل القسمة على قيمة الفرق
+  // 2. تجميع كل الأصناف المرشحة وإعطاء الأولوية القصوى للقسمة التامة بدون باقي (مثلاً 200 / 50 = 4)
   const candidates = [];
-  for (const r of dayRides) {
-    if (r.avgTicket > 0) {
-      candidates.push({
-        price: round2(r.avgTicket),
-        itemCode: r.branchCode,
-        itemName: r.name,
-        unitCode: "1",
-        unitName: "تذكرة",
-      });
-    }
-  }
+  const seenCand = new Set();
   for (const c of catalog) {
     if (c.unitPrice > 0) {
+      const key = `${c.itemCode}\u0000${c.unitPrice}`;
+      if (seenCand.has(key)) continue;
+      seenCand.add(key);
       candidates.push({
         price: round2(c.unitPrice),
         itemCode: c.itemCode,
         itemName: c.itemName,
         unitCode: c.unitCode || "1",
         unitName: c.unitName || "تذكرة",
+        sourcePriority: 1,
+      });
+    }
+  }
+  for (const r of dayRides) {
+    if (r.avgTicket > 0) {
+      const key = `${r.branchCode}\u0000${round2(r.avgTicket)}`;
+      if (seenCand.has(key)) continue;
+      seenCand.add(key);
+      candidates.push({
+        price: round2(r.avgTicket),
+        itemCode: r.branchCode,
+        itemName: r.name,
+        unitCode: "1",
+        unitName: "تذكرة",
+        sourcePriority: 2,
       });
     }
   }
 
+  const exactMatches = [];
   let best = null;
   let bestRemainder = Infinity;
+
   for (const cand of candidates) {
-    if (cand.price <= 0 || cand.price > absDifference * 2) continue;
-    const roundedQty = Math.round(absDifference / cand.price);
-    if (roundedQty < 1) continue;
-    const remainder = Math.abs(absDifference - roundedQty * cand.price);
+    if (cand.price <= 0 || cand.price > absDifference + 0.01) continue;
+    const wholeQty = Math.floor((absDifference + 0.001) / cand.price);
+    if (wholeQty < 1) continue;
+    const remainder = round2(Math.abs(absDifference - wholeQty * cand.price));
+    if (remainder < 0.01) {
+      exactMatches.push({ ...cand, qty: wholeQty });
+    }
     if (remainder < bestRemainder) {
       bestRemainder = remainder;
-      best = { ...cand, qty: roundedQty };
-      if (remainder < 0.01) break;
+      best = cand;
     }
   }
 
-  if (best) {
-    const finalQty = bestRemainder < 0.05 ? best.qty : round2(absDifference / best.price);
+  if (exactMatches.length > 0) {
+    // ترتيب التطابقات التامة: أولوية للكتالوج ثم الكمية الأقرب للواقع (بدون تضخم كبير)
+    exactMatches.sort((a, b) => a.sourcePriority - b.sourcePriority || a.qty - b.qty);
+    const chosen = exactMatches[0];
+    const total = round2(chosen.qty * chosen.price);
     return {
-      itemCode: best.itemCode || "",
-      itemName: best.itemName || "",
-      unitCode: best.unitCode || "1",
-      unitName: best.unitName || "تذكرة",
-      suggestedPrice: best.price,
-      suggestedQty: finalQty,
-      suggestedTotal: round2(finalQty * best.price),
+      itemCode: chosen.itemCode || "",
+      itemName: chosen.itemName || "",
+      unitCode: chosen.unitCode || "1",
+      unitName: chosen.unitName || "تذكرة",
+      suggestedPrice: chosen.price,
+      suggestedQty: chosen.qty,
+      suggestedTotal: total,
+      remainderEgp: 0,
+      suggestionNote: `مطابقة تامة: ${chosen.qty} × ${chosen.price} = ${total} ج.م`,
     };
   }
 
-  // 3. في حال عدم توفر سعر تذكرة: يترك صفراً للمراجعة اليدوية بدون قيم وهمية
+  if (best) {
+    const split = buildSplitResult(
+      best.price,
+      best.itemCode || "",
+      best.itemName || "",
+      best.unitCode || "1",
+      best.unitName || "تذكرة"
+    );
+    if (split) return split;
+  }
+
+  // 3. في حال عدم توفر تذكرة أصغر من الفرق: تسوية كاملة بالجنيه بدون صفرية
   return {
-    itemCode: "",
-    itemName: rideName || "",
-    unitCode: "1",
-    unitName: "تذكرة",
-    suggestedPrice: 0,
-    suggestedQty: 0,
-    suggestedTotal: 0,
+    itemCode: "EGP",
+    itemName: rideName ? `تسوية بالجنيه — ${rideName}` : "تسوية بالجنيه",
+    unitCode: "EGP",
+    unitName: "جنيه",
+    suggestedPrice: 1,
+    suggestedQty: absDifference,
+    suggestedTotal: absDifference,
+    remainderEgp: 0,
+    suggestionNote: `فرق غير قابل للتجزئة على سعر تذكرة — تسوية مباشرة بالجنيه (${absDifference} ج.م)`,
   };
 }
 
@@ -302,12 +421,14 @@ export async function compareMajorRidesDayByDay({
   endDate = "2026-11-30",
   manualEntries = [],
   tolerance = 0.5,
+  settlementMode = "egp",
   bypassCache = false,
   systemDailyOverride = null,
   catalogOverride = null,
 }) {
   const { startDate: sDate, endDate: eDate } = normalizeDateRange(startDate, endDate);
   const tol = Math.max(0, Number(tolerance) || 0);
+  const mode = settlementMode === "tickets" ? "tickets" : "egp";
   const fallbackYear = Number(sDate.slice(0, 4)) || 2026;
 
   let systemReport = systemDailyOverride;
@@ -347,18 +468,19 @@ export async function compareMajorRidesDayByDay({
 
     const recTotal = Number(rec.total) || 0;
     const recCover = Number(rec.cover) || 0;
-    bucket.totalRev = round2(bucket.totalRev + recTotal);
-    bucket.dayRides.push({
-      branchCode: String(rec.branchCode || ""),
-      name: String(rec.name || ""),
-      total: round2(recTotal),
-      cover: recCover,
-      avgTicket: recCover > 0 ? round2(recTotal / recCover) : round2(rec.avgTicket || 0),
-    });
-
     const rideCol = matchMajorRideColumn(rec.name, rec.branchCode);
     if (rideCol) {
       bucket.rides[rideCol] = round2(bucket.rides[rideCol] + recTotal);
+      bucket.totalRev = round2(
+        MAJOR_RIDE_COLUMNS.reduce((acc, col) => acc + (bucket.rides[col] || 0), 0)
+      );
+      bucket.dayRides.push({
+        branchCode: String(rec.branchCode || ""),
+        name: String(rec.name || ""),
+        total: round2(recTotal),
+        cover: recCover,
+        avgTicket: recCover > 0 ? round2(recTotal / recCover) : round2(rec.avgTicket || 0),
+      });
     }
 
     if (
@@ -488,29 +610,63 @@ export async function compareMajorRidesDayByDay({
     });
 
     const rideLabel = manBucket.rideNames.length === 1 ? manBucket.rideNames[0] : "";
-    const suggestion = suggestTicketBreakdown({
-      absDifference: absDiff,
-      rideName: rideLabel,
-      dayRides: sys.dayRides,
-      catalog,
-    });
+    if (mode === "egp") {
+      settlementRows.push(
+        buildEgpSettlementRow({
+          id: date,
+          date,
+          systemTotal: sys.totalRev,
+          manualTotal,
+          difference,
+          amount: absDiff,
+          rideName: rideLabel,
+        })
+      );
+    } else {
+      const suggestion = suggestTicketBreakdown({
+        absDifference: absDiff,
+        rideName: rideLabel,
+        dayRides: sys.dayRides,
+        catalog,
+      });
 
-    settlementRows.push({
-      id: date,
-      date,
-      systemTotal: sys.totalRev,
-      manualTotal,
-      difference,
-      itemCode: suggestion.itemCode,
-      itemName: suggestion.itemName,
-      unitCode: suggestion.unitCode,
-      unitName: suggestion.unitName,
-      quantity: suggestion.suggestedQty,
-      unitPrice: suggestion.suggestedPrice,
-      total: suggestion.suggestedTotal,
-      isSuggestion: true,
-      reviewStatus: "draft_review",
-    });
+      const signFactor = difference < 0 ? -1 : 1;
+      const signedQty = round2(suggestion.suggestedQty * signFactor);
+      const signedTotal = round2(suggestion.suggestedTotal * signFactor);
+
+      settlementRows.push({
+        id: date,
+        date,
+        systemTotal: sys.totalRev,
+        manualTotal,
+        difference,
+        itemCode: suggestion.itemCode,
+        itemName: suggestion.itemName,
+        unitCode: suggestion.unitCode,
+        unitName: suggestion.unitName,
+        quantity: signedQty,
+        unitPrice: suggestion.suggestedPrice,
+        total: signedTotal,
+        suggestionNote: suggestion.suggestionNote,
+        isSuggestion: true,
+        reviewStatus: "draft_review",
+      });
+
+      if (suggestion.remainderEgp && suggestion.remainderEgp > 0.01) {
+        settlementRows.push(
+          buildEgpSettlementRow({
+            id: `${date}__egp`,
+            date,
+            systemTotal: sys.totalRev,
+            manualTotal,
+            difference,
+            amount: suggestion.remainderEgp,
+            rideName: rideLabel,
+            note: `متبقي فرق غير قابل للتجزئة: ${difference < 0 ? "-" : "+"}${suggestion.remainderEgp} ج.م`,
+          })
+        );
+      }
+    }
   }
 
   return {

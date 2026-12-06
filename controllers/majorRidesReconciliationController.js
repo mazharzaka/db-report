@@ -31,6 +31,7 @@ export async function handleMajorRidesCompare(req, res, next) {
       endDate = "2026-11-30",
       manualEntries = [],
       tolerance = 0.5,
+      settlementMode = "egp",
       bypassCache = false,
     } = req.body || {};
 
@@ -46,6 +47,7 @@ export async function handleMajorRidesCompare(req, res, next) {
       endDate: String(endDate).trim(),
       manualEntries,
       tolerance,
+      settlementMode: settlementMode === "tickets" ? "tickets" : "egp",
       bypassCache: Boolean(bypassCache),
     });
 
