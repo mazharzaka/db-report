@@ -12,7 +12,9 @@ import {
 export async function handleMajorRidesCatalog(req, res, next) {
   try {
     const bypassCache = req.query.refresh === "1" || req.query.bypassCache === "true";
-    const items = await fetchMajorRidesCatalog({ bypassCache });
+    const startDate = req.query.startDate ? String(req.query.startDate).trim() : null;
+    const endDate = req.query.endDate ? String(req.query.endDate).trim() : null;
+    const items = await fetchMajorRidesCatalog({ bypassCache, startDate, endDate });
     return res.json({
       success: true,
       count: items.length,

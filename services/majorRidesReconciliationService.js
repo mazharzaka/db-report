@@ -12,7 +12,11 @@ import { getBranchTypeMap, resolveItemLevelBranchCodes, routeItemToSectorAndGame
 const round2 = (n) => Math.round(((Number(n) || 0) + Number.EPSILON) * 100) / 100;
 
 const CATALOG_TTL_MS = 10 * 60 * 1000;
+const TIERS_TTL_MS = 60 * 1000;
 let majorRidesCatalogCache = null;
+const inflightCatalogRequests = new Map();
+const dailyRideTiersCache = new Map();
+const inflightTierRequests = new Map();
 
 export const MAJOR_RIDE_COLUMNS = [
   "R.Coaster",
@@ -140,9 +144,11 @@ function inferDefaultPayType(itemName, stats) {
     return "C/L";
   }
   if (stats) {
+    const cobone = stats.coboneQty || 0;
     const cl = stats.clQty || 0;
     const visa = stats.visaQty || 0;
     const cash = stats.cashQty || 0;
+    if (cobone > 0 && cobone >= cl && cobone >= visa && cobone >= cash) return "كوبون";
     if (cl > cash && cl >= visa && cl > 0) return "C/L";
     if (visa > cash && visa > cl && visa > 0) return "فيزا";
   }
@@ -167,75 +173,101 @@ export async function fetchMajorRidesCatalog({
     return majorRidesCatalogCache.items;
   }
 
-  try {
-    const pool = await getPool();
-    const branchTypeMap = await getBranchTypeMap(pool);
-    const targetBranchCodes = resolveItemLevelBranchCodes(branchTypeMap, 2);
+  if (!bypassCache && inflightCatalogRequests.has(cacheKey)) {
+    return inflightCatalogRequests.get(cacheKey);
+  }
 
-    if (!targetBranchCodes.length) {
-      return [];
-    }
+  const loadPromise = (async () => {
+    try {
+      const pool = await getPool();
+      const branchTypeMap = await getBranchTypeMap(pool);
+      const targetBranchCodes = resolveItemLevelBranchCodes(branchTypeMap, 2);
 
-    const catalogBranches = targetBranchCodes.includes(102)
-      ? targetBranchCodes
-      : [...targetBranchCodes, 102];
+      if (!targetBranchCodes.length) {
+        return [];
+      }
 
-    const req = createRequest(pool, 20000);
-    const ph = bindIntList(req, "mc", catalogBranches);
+      const catalogBranches = targetBranchCodes.includes(102)
+        ? targetBranchCodes
+        : [...targetBranchCodes, 102];
 
-    const salesReq = createRequest(pool, 20000);
-    const salesPh = bindIntList(salesReq, "sc", catalogBranches);
-    const dateFilter =
-      startDate && endDate
-        ? `sp.[Doc_Date] >= '${String(startDate).slice(0, 10)}' AND sp.[Doc_Date] <= '${String(endDate).slice(0, 10)}'`
-        : `sp.[Doc_Date] >= DATEADD(DAY, -90, GETDATE())`;
+      const req = createRequest(pool);
+      const ph = bindIntList(req, "mc", catalogBranches);
 
-    const [res, salesRes] = await Promise.all([
-      req.query(`
-        SELECT
-          it.[BranchCode] AS [Branch_Code],
-          it.[Group_code],
-          CAST(it.[code] AS VARCHAR(50)) AS [item_Code],
-          it.[name_a] AS [item_name],
-          gi.[name_a] AS [Groupitem_name],
-          LTRIM(RTRIM(CAST(ISNULL(it.[unit_code], '1') AS NVARCHAR(50)))) AS [UnitCode],
-          ROUND(ISNULL(it.[SALPrice], 0) * (1.0 + ISNULL(it.[Sels_Tax], 0) / 100.0), 2) AS [CatalogPrice]
-        FROM [dbo].[items] it WITH (NOLOCK)
-        LEFT JOIN [dbo].[Groupitem] gi WITH (NOLOCK)
-          ON gi.[code] = it.[Group_code] AND gi.[Branch_Code] = it.[BranchCode]
-        WHERE it.[BranchCode] IN (${ph})
-          AND ISNULL(it.[Stopitem], 0) = 0
-          AND ISNULL(it.[SALPrice], 0) > 0
-        ORDER BY it.[name_a];
-      `),
-      salesReq
-        .query(`
+      const salesReq = createRequest(pool);
+      const salesPh = bindIntList(salesReq, "sc", catalogBranches);
+      let dateFilter = `sp.[Doc_Date] >= DATEADD(DAY, -90, GETDATE())`;
+      let coboneDateFilter = `pc.[Doc_Date] >= DATEADD(DAY, -90, GETDATE())`;
+      if (startDate && endDate) {
+        const normalized = normalizeDateRange(startDate, endDate);
+        salesReq.input("sDate", normalized.startDate);
+        salesReq.input("eDate", normalized.endDate);
+        dateFilter = `sp.[Doc_Date] >= @sDate AND sp.[Doc_Date] <= @eDate`;
+        coboneDateFilter = `pc.[Doc_Date] >= @sDate AND pc.[Doc_Date] <= @eDate`;
+      }
+
+      const [res, salesRes] = await Promise.all([
+        req.query(`
           SELECT
-            CAST(sp.[item_Code] AS VARCHAR(50)) AS [item_Code],
-            sp.[item_name],
-            SUM(CAST(ISNULL(sp.[Item_Qunt], 0) AS INT)) AS [soldQty],
-            SUM(CASE WHEN pp.[C/L] > 0 AND ISNULL(pp.[Cash], 0) = 0 AND ISNULL(pp.[Visa], 0) = 0 THEN CAST(ISNULL(sp.[Item_Qunt], 0) AS INT) ELSE 0 END) AS [clQty],
-            SUM(CASE WHEN (ISNULL(pp.[Visa], 0) + ISNULL(pp.[Visa2], 0) + ISNULL(pp.[Visa3], 0)) > 0 AND ISNULL(pp.[Cash], 0) = 0 AND ISNULL(pp.[C/L], 0) = 0 THEN CAST(ISNULL(sp.[Item_Qunt], 0) AS INT) ELSE 0 END) AS [visaQty],
-            SUM(CASE WHEN ISNULL(pp.[Cash], 0) > 0 AND ISNULL(pp.[Visa], 0) = 0 AND ISNULL(pp.[C/L], 0) = 0 THEN CAST(ISNULL(sp.[Item_Qunt], 0) AS INT) ELSE 0 END) AS [cashQty]
-          FROM [dbo].[POS_Sub_post] sp WITH (NOLOCK)
-          INNER JOIN [dbo].[POS_Post] pp WITH (NOLOCK)
-            ON sp.[Doc_NO] = pp.[Doc_NO] AND sp.[ID_Pos] = pp.[id_pos]
-            AND sp.[Branch_Code] = pp.[Branch_Code] AND sp.[Doc_Date] = pp.[Doc_Date]
-          WHERE ${dateFilter}
-            AND sp.[Branch_Code] IN (${salesPh})
-            AND ISNULL(sp.[Void_item], 0) = 0 AND pp.[Officer] = 0
-          GROUP BY CAST(sp.[item_Code] AS VARCHAR(50)), sp.[item_name];
-        `)
-        .catch(() => ({ recordset: [] })),
-    ]);
+            it.[BranchCode] AS [Branch_Code],
+            it.[Group_code],
+            CAST(it.[code] AS VARCHAR(50)) AS [item_Code],
+            it.[name_a] AS [item_name],
+            gi.[name_a] AS [Groupitem_name],
+            LTRIM(RTRIM(CAST(ISNULL(it.[unit_code], '1') AS NVARCHAR(50)))) AS [UnitCode],
+            ROUND(ISNULL(it.[SALPrice], 0) * (1.0 + ISNULL(it.[Sels_Tax], 0) / 100.0), 2) AS [CatalogPrice]
+          FROM [dbo].[items] it WITH (NOLOCK)
+          LEFT JOIN [dbo].[Groupitem] gi WITH (NOLOCK)
+            ON gi.[code] = it.[Group_code] AND gi.[Branch_Code] = it.[BranchCode]
+          WHERE it.[BranchCode] IN (${ph})
+            AND ISNULL(it.[Stopitem], 0) = 0
+            AND ISNULL(it.[SALPrice], 0) > 0
+          ORDER BY it.[name_a];
+        `),
+        salesReq
+          .query(`
+            SELECT
+              CAST(sp.[item_Code] AS VARCHAR(50)) AS [item_Code],
+              sp.[item_name],
+              SUM(CAST(ISNULL(sp.[Item_Qunt], 0) AS INT)) AS [soldQty],
+              SUM(CASE WHEN ISNULL(cb.[CoboneCount], 0) > 0 THEN CAST(ISNULL(sp.[Item_Qunt], 0) AS INT) ELSE 0 END) AS [coboneQty],
+              SUM(CASE WHEN ISNULL(cb.[CoboneCount], 0) = 0 AND ISNULL(pp.[C/L], 0) > 0 AND ISNULL(pp.[C/L], 0) >= ISNULL(pp.[Cash], 0) AND ISNULL(pp.[C/L], 0) >= (ISNULL(pp.[Visa], 0) + ISNULL(pp.[Visa2], 0) + ISNULL(pp.[Visa3], 0)) THEN CAST(ISNULL(sp.[Item_Qunt], 0) AS INT) ELSE 0 END) AS [clQty],
+              SUM(CASE WHEN ISNULL(cb.[CoboneCount], 0) = 0 AND (ISNULL(pp.[Visa], 0) + ISNULL(pp.[Visa2], 0) + ISNULL(pp.[Visa3], 0)) > 0 AND (ISNULL(pp.[Visa], 0) + ISNULL(pp.[Visa2], 0) + ISNULL(pp.[Visa3], 0)) > ISNULL(pp.[Cash], 0) AND (ISNULL(pp.[Visa], 0) + ISNULL(pp.[Visa2], 0) + ISNULL(pp.[Visa3], 0)) > ISNULL(pp.[C/L], 0) THEN CAST(ISNULL(sp.[Item_Qunt], 0) AS INT) ELSE 0 END) AS [visaQty],
+              SUM(CASE WHEN ISNULL(cb.[CoboneCount], 0) = 0 AND ISNULL(pp.[Cash], 0) > 0 AND ISNULL(pp.[Cash], 0) >= (ISNULL(pp.[Visa], 0) + ISNULL(pp.[Visa2], 0) + ISNULL(pp.[Visa3], 0)) AND ISNULL(pp.[Cash], 0) >= ISNULL(pp.[C/L], 0) THEN CAST(ISNULL(sp.[Item_Qunt], 0) AS INT) ELSE 0 END) AS [cashQty]
+            FROM [dbo].[POS_Sub_post] sp WITH (NOLOCK)
+            INNER JOIN [dbo].[POS_Post] pp WITH (NOLOCK)
+              ON sp.[Doc_NO] = pp.[Doc_NO] AND sp.[ID_Pos] = pp.[id_pos]
+              AND sp.[Branch_Code] = pp.[Branch_Code] AND sp.[Doc_Date] = pp.[Doc_Date]
+            LEFT JOIN (
+              SELECT
+                pc.[Doc_NO],
+                pc.[ID_Pos],
+                pc.[Branch_Code],
+                pc.[Doc_Date],
+                SUM(ISNULL(pc.[Cobone_Count], 0)) AS [CoboneCount]
+              FROM [dbo].[POS_Cobone_post] pc WITH (NOLOCK)
+              WHERE ${coboneDateFilter}
+                AND pc.[Branch_Code] IN (${salesPh})
+              GROUP BY pc.[Doc_NO], pc.[ID_Pos], pc.[Branch_Code], pc.[Doc_Date]
+            ) cb
+              ON cb.[Doc_NO] = sp.[Doc_NO] AND cb.[ID_Pos] = sp.[ID_Pos]
+              AND cb.[Branch_Code] = sp.[Branch_Code] AND cb.[Doc_Date] = sp.[Doc_Date]
+            WHERE ${dateFilter}
+              AND sp.[Branch_Code] IN (${salesPh})
+              AND ISNULL(sp.[Void_item], 0) = 0 AND pp.[Officer] = 0
+            GROUP BY CAST(sp.[item_Code] AS VARCHAR(50)), sp.[item_name];
+          `)
+          .catch(() => ({ recordset: [] })),
+      ]);
 
     const salesStatsMap = new Map();
     for (const sr of salesRes?.recordset || []) {
       const code = String(sr.item_Code || "").trim();
       const name = String(sr.item_name || "").trim();
       const key = `${code}\u0000${name}`;
-      const cur = salesStatsMap.get(key) || { soldQty: 0, clQty: 0, visaQty: 0, cashQty: 0 };
+      const cur = salesStatsMap.get(key) || { soldQty: 0, coboneQty: 0, clQty: 0, visaQty: 0, cashQty: 0 };
       cur.soldQty += Number(sr.soldQty) || 0;
+      cur.coboneQty += Number(sr.coboneQty) || 0;
       cur.clQty += Number(sr.clQty) || 0;
       cur.visaQty += Number(sr.visaQty) || 0;
       cur.cashQty += Number(sr.cashQty) || 0;
@@ -308,12 +340,18 @@ export async function fetchMajorRidesCatalog({
       if (pref50A !== pref50B) return pref50A - pref50B;
       return a.unitPrice - b.unitPrice || a.itemName.localeCompare(b.itemName, "ar");
     });
-    majorRidesCatalogCache = { key: cacheKey, items, expiresAt: Date.now() + CATALOG_TTL_MS };
-    return items;
-  } catch (err) {
-    console.warn("[MajorRidesReconciliation] Catalog query fallback:", err.message);
-    return [];
-  }
+      majorRidesCatalogCache = { key: cacheKey, items, expiresAt: Date.now() + CATALOG_TTL_MS };
+      return items;
+    } catch (err) {
+      console.warn("[MajorRidesReconciliation] Catalog query fallback:", err.message);
+      return [];
+    } finally {
+      inflightCatalogRequests.delete(cacheKey);
+    }
+  })();
+
+  inflightCatalogRequests.set(cacheKey, loadPromise);
+  return loadPromise;
 }
 
 export function parsePriceTierExpression(expr) {
@@ -327,6 +365,8 @@ export function parsePriceTierExpression(expr) {
   if (parts.length === 0) return null;
 
   const tiers = new Map();
+  const termsByPrice = new Map();
+  const terms = [];
   let constantDelta = 0;
   let total = 0;
 
@@ -337,6 +377,9 @@ export function parsePriceTierExpression(expr) {
       const price = round2(Number(mulMatch[2]));
       if (!Number.isFinite(qty) || !Number.isFinite(price) || price <= 0) return null;
       tiers.set(price, round2((tiers.get(price) || 0) + qty));
+      if (!termsByPrice.has(price)) termsByPrice.set(price, []);
+      termsByPrice.get(price).push(qty);
+      terms.push({ qty, price });
       total = round2(total + qty * price);
     } else if (/^-?\d+(?:\.\d+)?$/.test(part)) {
       const val = Number(part);
@@ -348,61 +391,88 @@ export function parsePriceTierExpression(expr) {
     }
   }
 
-  return { tiers, constantDelta, total: round2(total) };
+  return { tiers, termsByPrice, terms, constantDelta, total: round2(total) };
 }
 
 /**
  * تجميع فئات الأسعار والكميات والأصناف المباعة يومياً لكل لعبة لبناء معادلة =qty*price+... ومطابقة الفروق على مستوى الفئة السعرية.
  */
-async function fetchDailyRidePriceTiers({ startDate, endDate }) {
-  try {
-    const pool = await getPool();
-    const branchTypeMap = await getBranchTypeMap(pool);
-    const targetBranchCodes = resolveItemLevelBranchCodes(branchTypeMap, 2);
-    if (!targetBranchCodes.length) return { tierMap: new Map(), itemTierMap: new Map() };
+async function fetchDailyRidePriceTiers({ startDate, endDate, bypassCache = false }) {
+  const tierKey = `${startDate}_${endDate}`;
+  if (!bypassCache) {
+    const cached = dailyRideTiersCache.get(tierKey);
+    if (cached && Date.now() < cached.expiresAt) {
+      return cached.data;
+    }
+    if (inflightTierRequests.has(tierKey)) {
+      return inflightTierRequests.get(tierKey);
+    }
+  }
 
-    const branches = targetBranchCodes.includes(102)
-      ? targetBranchCodes
-      : [...targetBranchCodes, 102];
+  const tierPromise = (async () => {
+    try {
+      const pool = await getPool();
+      const branchTypeMap = await getBranchTypeMap(pool);
+      const targetBranchCodes = resolveItemLevelBranchCodes(branchTypeMap, 2);
+      if (!targetBranchCodes.length) return { tierMap: new Map(), itemTierMap: new Map() };
 
-    const req = createRequest(pool, 20000);
-    req.input("sDate", startDate);
-    req.input("eDate", endDate);
-    const ph = bindIntList(req, "tb", branches);
+      const branches = targetBranchCodes.includes(102)
+        ? targetBranchCodes
+        : [...targetBranchCodes, 102];
 
-    const res = await req.query(`
-      SELECT
-        CONVERT(VARCHAR(10), sp.[Doc_Date], 120) AS [Period],
-        sp.[Branch_Code],
-        it.[Group_code],
-        CAST(sp.[item_Code] AS VARCHAR(50)) AS [item_Code],
-        sp.[item_name],
-        gi.[name_a] AS [Groupitem_name],
-        SUM(CAST(ISNULL(sp.[Item_Qunt], 0) AS INT)) AS [Qty],
-        SUM(CASE WHEN pp.[C/L] > 0 AND ISNULL(pp.[Cash], 0) = 0 AND ISNULL(pp.[Visa], 0) = 0 THEN CAST(ISNULL(sp.[Item_Qunt], 0) AS INT) ELSE 0 END) AS [clQty],
-        SUM(CASE WHEN (ISNULL(pp.[Visa], 0) + ISNULL(pp.[Visa2], 0) + ISNULL(pp.[Visa3], 0)) > 0 AND ISNULL(pp.[Cash], 0) = 0 AND ISNULL(pp.[C/L], 0) = 0 THEN CAST(ISNULL(sp.[Item_Qunt], 0) AS INT) ELSE 0 END) AS [visaQty],
-        SUM(CASE WHEN ISNULL(pp.[Cash], 0) > 0 AND ISNULL(pp.[Visa], 0) = 0 AND ISNULL(pp.[C/L], 0) = 0 THEN CAST(ISNULL(sp.[Item_Qunt], 0) AS INT) ELSE 0 END) AS [cashQty],
-        ROUND(ISNULL(sp.[Item_Price], 0) * (1.0 + ISNULL(sp.[item_Sels_Tax_P], 0) / 100.0), 2) AS [GrossUnitPrice]
-      FROM [dbo].[POS_Sub_post] sp WITH (NOLOCK)
-      INNER JOIN [dbo].[POS_Post] pp WITH (NOLOCK)
-        ON sp.[Doc_NO] = pp.[Doc_NO] AND sp.[ID_Pos] = pp.[id_pos]
-        AND sp.[Branch_Code] = pp.[Branch_Code] AND sp.[Doc_Date] = pp.[Doc_Date]
-      LEFT JOIN [dbo].[items] it WITH (NOLOCK)
-        ON it.[code] = sp.[item_Code] AND it.[BranchCode] = sp.[Branch_Code]
-      LEFT JOIN [dbo].[Groupitem] gi WITH (NOLOCK)
-        ON gi.[code] = it.[Group_code] AND gi.[Branch_Code] = it.[BranchCode]
-      WHERE sp.[Doc_Date] >= @sDate AND sp.[Doc_Date] <= @eDate
-        AND sp.[Branch_Code] IN (${ph})
-        AND ISNULL(sp.[Void_item], 0) = 0 AND pp.[Officer] = 0
-      GROUP BY
-        CONVERT(VARCHAR(10), sp.[Doc_Date], 120),
-        sp.[Branch_Code],
-        it.[Group_code],
-        CAST(sp.[item_Code] AS VARCHAR(50)),
-        sp.[item_name],
-        gi.[name_a],
-        ROUND(ISNULL(sp.[Item_Price], 0) * (1.0 + ISNULL(sp.[item_Sels_Tax_P], 0) / 100.0), 2);
-    `);
+      const req = createRequest(pool);
+      req.input("sDate", startDate);
+      req.input("eDate", endDate);
+      const ph = bindIntList(req, "tb", branches);
+
+      const res = await req.query(`
+        SELECT
+          CONVERT(VARCHAR(10), sp.[Doc_Date], 120) AS [Period],
+          sp.[Branch_Code],
+          it.[Group_code],
+          CAST(sp.[item_Code] AS VARCHAR(50)) AS [item_Code],
+          sp.[item_name],
+          gi.[name_a] AS [Groupitem_name],
+          SUM(CAST(ISNULL(sp.[Item_Qunt], 0) AS INT)) AS [Qty],
+          SUM(CASE WHEN ISNULL(cb.[CoboneCount], 0) > 0 THEN CAST(ISNULL(sp.[Item_Qunt], 0) AS INT) ELSE 0 END) AS [coboneQty],
+          SUM(CASE WHEN ISNULL(cb.[CoboneCount], 0) = 0 AND ISNULL(pp.[C/L], 0) > 0 AND ISNULL(pp.[C/L], 0) >= ISNULL(pp.[Cash], 0) AND ISNULL(pp.[C/L], 0) >= (ISNULL(pp.[Visa], 0) + ISNULL(pp.[Visa2], 0) + ISNULL(pp.[Visa3], 0)) THEN CAST(ISNULL(sp.[Item_Qunt], 0) AS INT) ELSE 0 END) AS [clQty],
+          SUM(CASE WHEN ISNULL(cb.[CoboneCount], 0) = 0 AND (ISNULL(pp.[Visa], 0) + ISNULL(pp.[Visa2], 0) + ISNULL(pp.[Visa3], 0)) > 0 AND (ISNULL(pp.[Visa], 0) + ISNULL(pp.[Visa2], 0) + ISNULL(pp.[Visa3], 0)) > ISNULL(pp.[Cash], 0) AND (ISNULL(pp.[Visa], 0) + ISNULL(pp.[Visa2], 0) + ISNULL(pp.[Visa3], 0)) > ISNULL(pp.[C/L], 0) THEN CAST(ISNULL(sp.[Item_Qunt], 0) AS INT) ELSE 0 END) AS [visaQty],
+          SUM(CASE WHEN ISNULL(cb.[CoboneCount], 0) = 0 AND ISNULL(pp.[Cash], 0) > 0 AND ISNULL(pp.[Cash], 0) >= (ISNULL(pp.[Visa], 0) + ISNULL(pp.[Visa2], 0) + ISNULL(pp.[Visa3], 0)) AND ISNULL(pp.[Cash], 0) >= ISNULL(pp.[C/L], 0) THEN CAST(ISNULL(sp.[Item_Qunt], 0) AS INT) ELSE 0 END) AS [cashQty],
+          ROUND(ISNULL(sp.[Item_Price], 0) * (1.0 + ISNULL(sp.[item_Sels_Tax_P], 0) / 100.0), 2) AS [GrossUnitPrice]
+        FROM [dbo].[POS_Sub_post] sp WITH (NOLOCK)
+        INNER JOIN [dbo].[POS_Post] pp WITH (NOLOCK)
+          ON sp.[Doc_NO] = pp.[Doc_NO] AND sp.[ID_Pos] = pp.[id_pos]
+          AND sp.[Branch_Code] = pp.[Branch_Code] AND sp.[Doc_Date] = pp.[Doc_Date]
+        LEFT JOIN (
+          SELECT
+            pc.[Doc_NO],
+            pc.[ID_Pos],
+            pc.[Branch_Code],
+            pc.[Doc_Date],
+            SUM(ISNULL(pc.[Cobone_Count], 0)) AS [CoboneCount]
+          FROM [dbo].[POS_Cobone_post] pc WITH (NOLOCK)
+          WHERE pc.[Doc_Date] >= @sDate AND pc.[Doc_Date] <= @eDate
+            AND pc.[Branch_Code] IN (${ph})
+          GROUP BY pc.[Doc_NO], pc.[ID_Pos], pc.[Branch_Code], pc.[Doc_Date]
+        ) cb
+          ON cb.[Doc_NO] = sp.[Doc_NO] AND cb.[ID_Pos] = sp.[ID_Pos]
+          AND cb.[Branch_Code] = sp.[Branch_Code] AND cb.[Doc_Date] = sp.[Doc_Date]
+        LEFT JOIN [dbo].[items] it WITH (NOLOCK)
+          ON it.[code] = sp.[item_Code] AND it.[BranchCode] = sp.[Branch_Code]
+        LEFT JOIN [dbo].[Groupitem] gi WITH (NOLOCK)
+          ON gi.[code] = it.[Group_code] AND gi.[Branch_Code] = it.[BranchCode]
+        WHERE sp.[Doc_Date] >= @sDate AND sp.[Doc_Date] <= @eDate
+          AND sp.[Branch_Code] IN (${ph})
+          AND ISNULL(sp.[Void_item], 0) = 0 AND pp.[Officer] = 0
+        GROUP BY
+          CONVERT(VARCHAR(10), sp.[Doc_Date], 120),
+          sp.[Branch_Code],
+          it.[Group_code],
+          CAST(sp.[item_Code] AS VARCHAR(50)),
+          sp.[item_name],
+          gi.[name_a],
+          ROUND(ISNULL(sp.[Item_Price], 0) * (1.0 + ISNULL(sp.[item_Sels_Tax_P], 0) / 100.0), 2);
+      `);
 
     const tierMap = new Map();
     const itemTierMap = new Map();
@@ -449,6 +519,7 @@ async function fetchDailyRidePriceTiers({ startDate, endDate }) {
         qty,
         unitPrice,
         payType: inferDefaultPayType(row.item_name, {
+          coboneQty: Number(row.coboneQty) || 0,
           clQty: Number(row.clQty) || 0,
           visaQty: Number(row.visaQty) || 0,
           cashQty: Number(row.cashQty) || 0,
@@ -456,11 +527,19 @@ async function fetchDailyRidePriceTiers({ startDate, endDate }) {
       });
     }
 
-    return { tierMap, itemTierMap };
-  } catch (err) {
-    console.warn("[MajorRidesReconciliation] Price tier query fallback:", err.message);
-    return { tierMap: new Map(), itemTierMap: new Map() };
-  }
+      const data = { tierMap, itemTierMap };
+      dailyRideTiersCache.set(tierKey, { data, expiresAt: Date.now() + TIERS_TTL_MS });
+      return data;
+    } catch (err) {
+      console.warn("[MajorRidesReconciliation] Price tier query fallback:", err.message);
+      return { tierMap: new Map(), itemTierMap: new Map() };
+    } finally {
+      inflightTierRequests.delete(tierKey);
+    }
+  })();
+
+  inflightTierRequests.set(tierKey, tierPromise);
+  return tierPromise;
 }
 
 function buildEgpSettlementRow({
@@ -488,6 +567,7 @@ function buildEgpSettlementRow({
     quantity: signedAmount,
     unitPrice: 1,
     total: signedAmount,
+    payType: "كاش",
     suggestionNote: note || `${directionLabel}: ${Math.abs(signedAmount).toFixed(2)} ج.م`,
     isSuggestion: true,
     reviewStatus: "draft_review",
@@ -640,6 +720,361 @@ function suggestTicketBreakdown({ absDifference, rideName = "", dayRides = [], c
   };
 }
 
+const AMBIGUITY_QTY_DISTANCE_THRESHOLD = 3;
+
+function formatAmbiguousCandidateLabel(c) {
+  const name = String(c.itemName || "").trim();
+  const code = String(c.itemCode || "").trim();
+  if (name && code) return `${name} (كود ${code})`;
+  return name || code || "صنف غير مسمى";
+}
+
+function resolveTierItemVariances({
+  date,
+  rideCol,
+  unitPrice,
+  sysQty,
+  manQty,
+  manTermQtys = [],
+  soldList = [],
+  catMatches = [],
+  explicitItemCode = "",
+  explicitPayType = "",
+}) {
+  const mergedSysMap = new Map();
+  for (const it of soldList) {
+    const code = String(it.itemCode || "").trim();
+    const name = String(it.itemName || "").trim();
+    const k = `${code}\u0000${name}`;
+    const cur = mergedSysMap.get(k);
+    if (cur) {
+      cur.qty = round2(cur.qty + (Number(it.qty) || 0));
+    } else {
+      mergedSysMap.set(k, {
+        itemCode: code,
+        itemName: name,
+        qty: round2(Number(it.qty) || 0),
+        unitPrice,
+        payType: it.payType || "كاش",
+      });
+    }
+  }
+
+  const sysItems = [...mergedSysMap.values()].sort((a, b) => {
+    if ((b.qty || 0) !== (a.qty || 0)) return (b.qty || 0) - (a.qty || 0);
+    const nA = Number(a.itemCode);
+    const nB = Number(b.itemCode);
+    if (Number.isFinite(nA) && Number.isFinite(nB) && nA !== nB) return nA - nB;
+    return a.itemCode.localeCompare(b.itemCode);
+  });
+
+  const buildTierRow = ({
+    chosenSold,
+    chosenCat,
+    sysBaseQty,
+    manTargetQty,
+    diffQty,
+    isAmbiguous,
+    ambiguousCandidates = [],
+    rowIdx = 0,
+  }) => {
+    const tierDiff = round2(diffQty * unitPrice);
+    const itemCode = chosenSold?.itemCode || chosenCat?.itemCode || "";
+    const itemName = chosenSold?.itemName || chosenCat?.itemName || `${rideCol} (${unitPrice})`;
+    const payType = explicitPayType || chosenSold?.payType || chosenCat?.defaultPayType || "كاش";
+    const matchedCatalog =
+      catMatches.find((c) => c.itemCode === itemCode && c.itemName === itemName) ||
+      catMatches.find((c) => c.itemCode === itemCode) ||
+      chosenCat;
+
+    const baseNote = `فئة ${unitPrice} ج.م: ${diffQty > 0 ? "+" : ""}${diffQty} × ${unitPrice} = ${tierDiff} ج.م (${payType})`;
+    const candText = ambiguousCandidates.map(formatAmbiguousCandidateLabel).join(" أو ");
+    const suggestionNote = isAmbiguous
+      ? `مراجعة مطلوبة — محتمل: ${candText} | ${baseNote}`
+      : baseNote;
+
+    const suffix = rowIdx > 0 ? `__${itemCode || rowIdx}` : "";
+    return {
+      id: `${date}__${rideCol}__${unitPrice}${suffix}`,
+      date,
+      rideColumn: rideCol,
+      systemTotal: round2(sysBaseQty * unitPrice),
+      manualTotal: round2(manTargetQty * unitPrice),
+      difference: tierDiff,
+      itemCode,
+      itemName,
+      unitCode: matchedCatalog?.unitCode || "1",
+      unitName: matchedCatalog?.unitName || "تذكرة",
+      quantity: diffQty,
+      unitPrice,
+      total: tierDiff,
+      payType,
+      isAmbiguous,
+      ambiguousCandidates,
+      candidateCount: isAmbiguous ? ambiguousCandidates.length : 1,
+      suggestionNote,
+      isSuggestion: true,
+      reviewStatus: isAmbiguous ? "needs_review" : "draft_review",
+    };
+  };
+
+  const netDiffQty = round2(manQty - sysQty);
+
+  // 0. تحديد صريح بكود الصنف أو تطابق فريد لقناة الدفع
+  if (explicitItemCode) {
+    if (Math.abs(netDiffQty) < 0.001) return [];
+    const explicitSold = sysItems.find((it) => it.itemCode === explicitItemCode) || null;
+    const explicitCat = catMatches.find((c) => String(c.itemCode || "").trim() === explicitItemCode) || null;
+    if (explicitSold || explicitCat) {
+      return [
+        buildTierRow({
+          chosenSold: explicitSold,
+          chosenCat: explicitCat || catMatches[0],
+          sysBaseQty: sysQty,
+          manTargetQty: manQty,
+          diffQty: netDiffQty,
+          isAmbiguous: false,
+        }),
+      ];
+    }
+  }
+
+  if (explicitPayType) {
+    const payMatched = sysItems.filter((it) => it.payType === explicitPayType);
+    if (payMatched.length === 1) {
+      if (Math.abs(netDiffQty) < 0.001) return [];
+      return [
+        buildTierRow({
+          chosenSold: payMatched[0],
+          chosenCat: catMatches[0],
+          sysBaseQty: sysQty,
+          manTargetQty: manQty,
+          diffQty: netDiffQty,
+          isAmbiguous: false,
+        }),
+      ];
+    }
+  }
+
+  // 1. صنف وحيد أو عدم وجود مبيعات سيستم لهذه الفئة
+  if (sysItems.length <= 1) {
+    if (Math.abs(netDiffQty) < 0.001) return [];
+    if (sysItems.length === 1) {
+      return [
+        buildTierRow({
+          chosenSold: sysItems[0],
+          chosenCat: catMatches[0],
+          sysBaseQty: sysQty,
+          manTargetQty: manQty,
+          diffQty: netDiffQty,
+          isAmbiguous: false,
+        }),
+      ];
+    }
+    const uniqueCats = [];
+    const seenCats = new Set();
+    for (const c of catMatches) {
+      const k = `${c.itemCode || ""}\u0000${c.itemName || ""}`;
+      if (!seenCats.has(k)) {
+        seenCats.add(k);
+        uniqueCats.push(c);
+      }
+    }
+    const isAmbig = uniqueCats.length > 1;
+    const cands = isAmbig
+      ? uniqueCats.map((c) => ({ itemCode: c.itemCode, itemName: c.itemName, systemQty: 0 }))
+      : [];
+    return [
+      buildTierRow({
+        chosenSold: null,
+        chosenCat: uniqueCats[0],
+        sysBaseQty: 0,
+        manTargetQty: manQty,
+        diffQty: netDiffQty,
+        isAmbiguous: isAmbig,
+        ambiguousCandidates: cands,
+      }),
+    ];
+  }
+
+  // 2. عدة أصناف بنفس السعر على نفس اليوم واللعبة:
+  // Step A: استبعاد البنود المتطابقة تماماً (diff === 0)
+  const remainingSys = [...sysItems];
+  const remainingMan = manTermQtys.length > 0 ? [...manTermQtys] : [manQty];
+  const tiedEliminatedSys = [];
+
+  const distinctManQtys = [...new Set(remainingMan.map((q) => round2(q)))];
+  for (const q of distinctManQtys) {
+    const sysMatches = remainingSys.filter((s) => Math.abs(s.qty - q) < 0.001);
+    const manMatchesCount = remainingMan.filter((m) => Math.abs(m - q) < 0.001).length;
+    if (sysMatches.length > 0 && manMatchesCount > 0) {
+      const elimCount = Math.min(sysMatches.length, manMatchesCount);
+      if (sysMatches.length > manMatchesCount) {
+        tiedEliminatedSys.push(...sysMatches);
+      }
+      let removedSys = 0;
+      for (let i = remainingSys.length - 1; i >= 0 && removedSys < elimCount; i--) {
+        if (Math.abs(remainingSys[i].qty - q) < 0.001) {
+          remainingSys.splice(i, 1);
+          removedSys++;
+        }
+      }
+      let removedMan = 0;
+      for (let i = remainingMan.length - 1; i >= 0 && removedMan < elimCount; i--) {
+        if (Math.abs(remainingMan[i] - q) < 0.001) {
+          remainingMan.splice(i, 1);
+          removedMan++;
+        }
+      }
+    }
+  }
+
+  if (remainingMan.length === 0 && remainingSys.length === 0) {
+    return [];
+  }
+
+  // حالة إدخال رقم إجمالي مدمج واحد لكل الفئة السعرية (مثل =22*40 بدلاً من تفصيل البنود)
+  if (manTermQtys.length === 1 && remainingMan.length === 1 && remainingSys.length > 1) {
+    const m0 = remainingMan[0];
+    const distToSum = Math.abs(m0 - sysQty);
+    const minDistToSingle = Math.min(...remainingSys.map((s) => Math.abs(m0 - s.qty)));
+    if (distToSum < minDistToSingle) {
+      if (Math.abs(netDiffQty) < 0.001) return [];
+      const cands = sysItems.map((s) => ({
+        itemCode: s.itemCode,
+        itemName: s.itemName,
+        systemQty: s.qty,
+      }));
+      return [
+        buildTierRow({
+          chosenSold: sysItems[0],
+          chosenCat: catMatches[0],
+          sysBaseQty: sysQty,
+          manTargetQty: manQty,
+          diffQty: netDiffQty,
+          isAmbiguous: true,
+          ambiguousCandidates: cands,
+        }),
+      ];
+    }
+  }
+
+  // Step B & C: مطابقة أقرب كمية (Nearest-Quantity) + حارس الالتباس (فرق المسافة <= 3 تذاكر)
+  const ambiguityPool = [];
+  const seenPool = new Set();
+  for (const s of [...remainingSys, ...tiedEliminatedSys]) {
+    const k = `${s.itemCode}\u0000${s.itemName}`;
+    if (!seenPool.has(k)) {
+      seenPool.add(k);
+      ambiguityPool.push(s);
+    }
+  }
+
+  const availSys = [...remainingSys];
+  const availMan = [...remainingMan];
+  const outRows = [];
+
+  while (availMan.length > 0 && availSys.length > 0) {
+    let bestMIdx = 0;
+    let bestSIdx = 0;
+    let bestPairDist = Infinity;
+
+    for (let mi = 0; mi < availMan.length; mi++) {
+      for (let si = 0; si < availSys.length; si++) {
+        const d = Math.abs(availMan[mi] - availSys[si].qty);
+        if (d < bestPairDist) {
+          bestPairDist = d;
+          bestMIdx = mi;
+          bestSIdx = si;
+        }
+      }
+    }
+
+    const mVal = availMan.splice(bestMIdx, 1)[0];
+    const chosen = availSys.splice(bestSIdx, 1)[0];
+
+    const ranked = ambiguityPool
+      .map((s) => ({ ...s, dist: Math.abs(mVal - s.qty) }))
+      .sort((a, b) => a.dist - b.dist);
+    const minDist = ranked[0]?.dist ?? 0;
+    const competing = ranked.filter((c) => c.dist - minDist <= AMBIGUITY_QTY_DISTANCE_THRESHOLD);
+    const isAmbiguous = competing.length >= 2;
+    const ambiguousCandidates = isAmbiguous
+      ? competing.map((c) => ({
+          itemCode: c.itemCode,
+          itemName: c.itemName,
+          systemQty: c.qty,
+        }))
+      : [];
+
+    const pairDiffQty = round2(mVal - chosen.qty);
+    if (Math.abs(pairDiffQty) >= 0.001) {
+      outRows.push(
+        buildTierRow({
+          chosenSold: chosen,
+          chosenCat: catMatches[0],
+          sysBaseQty: chosen.qty,
+          manTargetQty: mVal,
+          diffQty: pairDiffQty,
+          isAmbiguous,
+          ambiguousCandidates,
+          rowIdx: outRows.length,
+        })
+      );
+    }
+  }
+
+  for (const leftoverSys of availSys) {
+    const pairDiffQty = round2(-leftoverSys.qty);
+    if (Math.abs(pairDiffQty) >= 0.001) {
+      outRows.push(
+        buildTierRow({
+          chosenSold: leftoverSys,
+          chosenCat: catMatches[0],
+          sysBaseQty: leftoverSys.qty,
+          manTargetQty: 0,
+          diffQty: pairDiffQty,
+          isAmbiguous: false,
+          rowIdx: outRows.length,
+        })
+      );
+    }
+  }
+
+  for (const leftoverMan of availMan) {
+    if (Math.abs(leftoverMan) >= 0.001) {
+      const ranked = ambiguityPool
+        .map((s) => ({ ...s, dist: Math.abs(leftoverMan - s.qty) }))
+        .sort((a, b) => a.dist - b.dist);
+      const chosen = ranked[0] || sysItems[0];
+      const minDist = ranked[0]?.dist ?? 0;
+      const competing = ranked.filter((c) => c.dist - minDist <= AMBIGUITY_QTY_DISTANCE_THRESHOLD);
+      const isAmbiguous = competing.length >= 2;
+      const ambiguousCandidates = isAmbiguous
+        ? competing.map((c) => ({
+            itemCode: c.itemCode,
+            itemName: c.itemName,
+            systemQty: c.qty,
+          }))
+        : [];
+      outRows.push(
+        buildTierRow({
+          chosenSold: chosen,
+          chosenCat: catMatches[0],
+          sysBaseQty: 0,
+          manTargetQty: leftoverMan,
+          diffQty: round2(leftoverMan),
+          isAmbiguous,
+          ambiguousCandidates,
+          rowIdx: outRows.length,
+        })
+      );
+    }
+  }
+
+  return outRows;
+}
+
 /**
  * مقارنة يوم بيوم بين الكاش/الخزنة وتقرير الألعاب الكبرى في السيستم (sectorType = 2).
  * تستبعد الأيام التي لم يُدخل لها كاش بعد والأيام المتطابقة، وتُخرج صفوف الشيت التالت للفروق الفعلية فقط.
@@ -653,6 +1088,7 @@ export async function compareMajorRidesDayByDay({
   bypassCache = false,
   systemDailyOverride = null,
   catalogOverride = null,
+  tierDataOverride = null,
 }) {
   const { startDate: sDate, endDate: eDate } = normalizeDateRange(startDate, endDate);
   const tol = Math.max(0, Number(tolerance) || 0);
@@ -671,7 +1107,11 @@ export async function compareMajorRidesDayByDay({
 
   const [catalog, tierData] = await Promise.all([
     catalogOverride !== null ? Promise.resolve(catalogOverride) : fetchMajorRidesCatalog({ bypassCache, startDate: sDate, endDate: eDate }),
-    systemDailyOverride ? Promise.resolve({ tierMap: new Map(), itemTierMap: new Map() }) : fetchDailyRidePriceTiers({ startDate: sDate, endDate: eDate }),
+    tierDataOverride !== null
+      ? Promise.resolve(tierDataOverride)
+      : systemDailyOverride
+        ? Promise.resolve({ tierMap: new Map(), itemTierMap: new Map() })
+        : fetchDailyRidePriceTiers({ startDate: sDate, endDate: eDate, bypassCache }),
   ]);
   const tierMap = tierData.tierMap || new Map();
   const itemTierMap = tierData.itemTierMap || new Map();
@@ -727,7 +1167,7 @@ export async function compareMajorRidesDayByDay({
         bucket.cl = round2(Number(rec.dailyCL) || 0);
         bucket.hasDailyPay = true;
       }
-    } else {
+    } else if (rideCol) {
       bucket.cash = round2(bucket.cash + (Number(rec.cash) || 0));
       bucket.visa = round2(bucket.visa + (Number(rec.visa) || 0));
       bucket.cl = round2(bucket.cl + (Number(rec.creditLine) || 0));
@@ -765,6 +1205,8 @@ export async function compareMajorRidesDayByDay({
         rideCol: matchedCol,
         amount: round2(amount),
         parsedFormula,
+        itemCode: entry.itemCode ? String(entry.itemCode).trim() : "",
+        payType: entry.payType ? String(entry.payType).trim() : "",
       });
     }
   }
@@ -793,34 +1235,108 @@ export async function compareMajorRidesDayByDay({
     };
 
     const rideFormulas = {};
+    const rideItemTerms = {};
     const dayTierMap = tierMap.get(date);
-    if (dayTierMap) {
-      for (const col of MAJOR_RIDE_COLUMNS) {
-        const expectedTotal = round2(sys.rides[col] || 0);
-        const priceMap = dayTierMap.get(col);
-        if (!priceMap || expectedTotal === 0) continue;
-        const tiers = [...priceMap.entries()]
-          .map(([unitPrice, qty]) => ({ unitPrice, qty, subtotal: round2(unitPrice * qty) }))
-          .sort((a, b) => Math.abs(b.subtotal) - Math.abs(a.subtotal) || b.unitPrice - a.unitPrice);
-        if (tiers.length === 0) continue;
-        const terms = tiers.map((t) => `${t.qty}*${t.unitPrice}`);
-        const formulaSum = round2(tiers.reduce((acc, t) => acc + t.subtotal, 0));
-        const delta = round2(expectedTotal - formulaSum);
-        if (Math.abs(delta) >= 0.01) {
-          terms.push(delta > 0 ? `+${delta}` : `${delta}`);
+    const dayItemTierMap = itemTierMap.get(date);
+    for (const col of MAJOR_RIDE_COLUMNS) {
+      const expectedTotal = round2(sys.rides[col] || 0);
+      if (expectedTotal === 0) continue;
+
+      const rideItemsByPrice = dayItemTierMap?.get(col);
+      if (rideItemsByPrice && rideItemsByPrice.size > 0) {
+        const mergedByItem = new Map();
+        for (const [unitPrice, list] of rideItemsByPrice.entries()) {
+          for (const it of list || []) {
+            const qty = Number(it.qty) || 0;
+            if (qty === 0 || unitPrice <= 0) continue;
+            const code = String(it.itemCode || "").trim();
+            const name = String(it.itemName || "").trim();
+            const key = `${code}\u0000${unitPrice}`;
+            const cur = mergedByItem.get(key);
+            if (cur) {
+              cur.qty = round2(cur.qty + qty);
+              cur.subtotal = round2(cur.qty * unitPrice);
+            } else {
+              const catMatch = catalog.find(
+                (c) => c.rideColumn === col && c.itemCode === code && Math.abs(c.unitPrice - unitPrice) < 0.01
+              );
+              mergedByItem.set(key, {
+                itemCode: code,
+                itemName: name || catMatch?.itemName || `${col} (${unitPrice})`,
+                unitCode: catMatch?.unitCode || "1",
+                unitName: catMatch?.unitName || "تذكرة",
+                qty,
+                unitPrice,
+                subtotal: round2(qty * unitPrice),
+                payType: it.payType || catMatch?.defaultPayType || "كاش",
+              });
+            }
+          }
         }
-        let expr = terms[0];
-        for (let i = 1; i < terms.length; i++) {
-          expr += terms[i].startsWith("+") || terms[i].startsWith("-") ? terms[i] : `+${terms[i]}`;
+
+        const orderedItems = [...mergedByItem.values()].sort((a, b) => {
+          if (Math.abs(b.subtotal) !== Math.abs(a.subtotal)) {
+            return Math.abs(b.subtotal) - Math.abs(a.subtotal);
+          }
+          if (b.unitPrice !== a.unitPrice) return b.unitPrice - a.unitPrice;
+          const numA = Number(a.itemCode);
+          const numB = Number(b.itemCode);
+          if (Number.isFinite(numA) && Number.isFinite(numB) && numA !== numB) {
+            return numA - numB;
+          }
+          return a.itemCode.localeCompare(b.itemCode);
+        });
+
+        if (orderedItems.length > 0) {
+          rideItemTerms[col] = orderedItems.map((it, idx) => ({
+            termIndex: idx + 1,
+            itemCode: it.itemCode,
+            itemName: it.itemName,
+            unitCode: it.unitCode,
+            unitName: it.unitName,
+            qty: it.qty,
+            unitPrice: it.unitPrice,
+            payType: it.payType,
+          }));
+          const terms = orderedItems.map((t) => `${t.qty}*${t.unitPrice}`);
+          const formulaSum = round2(orderedItems.reduce((acc, t) => acc + t.subtotal, 0));
+          const delta = round2(expectedTotal - formulaSum);
+          if (Math.abs(delta) >= 0.01) {
+            terms.push(delta > 0 ? `+${delta}` : `${delta}`);
+          }
+          let expr = terms[0];
+          for (let i = 1; i < terms.length; i++) {
+            expr += terms[i].startsWith("+") || terms[i].startsWith("-") ? terms[i] : `+${terms[i]}`;
+          }
+          rideFormulas[col] = expr;
+          continue;
         }
-        rideFormulas[col] = expr;
       }
+
+      const priceMap = dayTierMap?.get(col);
+      if (!priceMap) continue;
+      const tiers = [...priceMap.entries()]
+        .map(([unitPrice, qty]) => ({ unitPrice, qty, subtotal: round2(unitPrice * qty) }))
+        .sort((a, b) => Math.abs(b.subtotal) - Math.abs(a.subtotal) || b.unitPrice - a.unitPrice);
+      if (tiers.length === 0) continue;
+      const terms = tiers.map((t) => `${t.qty}*${t.unitPrice}`);
+      const formulaSum = round2(tiers.reduce((acc, t) => acc + t.subtotal, 0));
+      const delta = round2(expectedTotal - formulaSum);
+      if (Math.abs(delta) >= 0.01) {
+        terms.push(delta > 0 ? `+${delta}` : `${delta}`);
+      }
+      let expr = terms[0];
+      for (let i = 1; i < terms.length; i++) {
+        expr += terms[i].startsWith("+") || terms[i].startsWith("-") ? terms[i] : `+${terms[i]}`;
+      }
+      rideFormulas[col] = expr;
     }
 
     systemBreakdownRows.push({
       date,
       rides: sys.rides,
       rideFormulas,
+      rideItemTerms,
       totalRev: sys.totalRev,
       cash: sys.cash,
       visa: sys.visa,
@@ -902,42 +1418,27 @@ export async function compareMajorRidesDayByDay({
           for (const unitPrice of allPrices) {
             const sysQty = sysPriceMap.get(unitPrice) || 0;
             const manQty = manTiers.get(unitPrice) || 0;
-            const diffQty = round2(manQty - sysQty);
-            if (Math.abs(diffQty) < 0.001) continue;
-
-            const tierDiff = round2(diffQty * unitPrice);
-            const absDiffQty = Math.abs(diffQty);
+            const manTermQtys = rEntry.parsedFormula.termsByPrice?.get(unitPrice) || [];
             const soldList = dayRideItems?.get(unitPrice) || [];
-            const exactSold =
-              soldList.find((it) => Math.abs(it.qty - absDiffQty) < 0.01) ||
-              [...soldList].sort((a, b) => b.qty - a.qty)[0];
-            const catFallback = catalog.find(
+            const catMatches = catalog.filter(
               (c) => c.rideColumn === rideCol && Math.abs(c.unitPrice - unitPrice) < 0.01
             );
 
-            const itemCode = exactSold?.itemCode || catFallback?.itemCode || "";
-            const itemName = exactSold?.itemName || catFallback?.itemName || `${rideCol} (${unitPrice})`;
-            const payType = exactSold?.payType || catFallback?.defaultPayType || "كاش";
-
-            tierSettlements.push({
-              id: `${date}__${rideCol}__${unitPrice}`,
+            const resolvedRows = resolveTierItemVariances({
               date,
-              rideColumn: rideCol,
-              systemTotal: round2(sysQty * unitPrice),
-              manualTotal: round2(manQty * unitPrice),
-              difference: tierDiff,
-              itemCode,
-              itemName,
-              unitCode: catFallback?.unitCode || "1",
-              unitName: catFallback?.unitName || "تذكرة",
-              quantity: diffQty,
+              rideCol,
               unitPrice,
-              total: tierDiff,
-              payType,
-              suggestionNote: `فئة ${unitPrice} ج.م: ${diffQty > 0 ? "+" : ""}${diffQty} × ${unitPrice} = ${tierDiff} ج.م (${payType})`,
-              isSuggestion: true,
-              reviewStatus: "draft_review",
+              sysQty,
+              manQty,
+              manTermQtys,
+              soldList,
+              catMatches,
+              explicitItemCode: rEntry.itemCode || "",
+              explicitPayType: rEntry.payType || "",
             });
+            if (resolvedRows.length > 0) {
+              tierSettlements.push(...resolvedRows);
+            }
           }
         }
       }
@@ -973,6 +1474,11 @@ export async function compareMajorRidesDayByDay({
         const signedQty = round2(suggestion.suggestedQty * signFactor);
         const signedTotal = round2(suggestion.suggestedTotal * signFactor);
 
+        const matchedCatalogItem = catalog.find(
+          (c) => c.itemCode === suggestion.itemCode && c.itemName === suggestion.itemName
+        );
+        const resolvedPayType = matchedCatalogItem?.defaultPayType || "كاش";
+
         settlementRows.push({
           id: date,
           date,
@@ -987,7 +1493,7 @@ export async function compareMajorRidesDayByDay({
           quantity: signedQty,
           unitPrice: suggestion.suggestedPrice,
           total: signedTotal,
-          payType: "كاش",
+          payType: resolvedPayType,
           suggestionNote: suggestion.suggestionNote,
           isSuggestion: true,
           reviewStatus: "draft_review",

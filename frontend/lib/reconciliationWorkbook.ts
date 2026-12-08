@@ -20,12 +20,28 @@ export const MAJOR_RIDE_COLUMNS = [
 export interface ManualInputEntry {
   date: string;
   manualTotal: number;
+  rideCol?: string;
+  manualFormula?: string;
+  itemCode?: string;
+  payType?: string;
+}
+
+export interface RideItemTerm {
+  termIndex: number;
+  itemCode: string;
+  itemName: string;
+  unitCode: string;
+  unitName: string;
+  qty: number;
+  unitPrice: number;
+  payType: string;
 }
 
 export interface SystemBreakdownRow {
   date: string;
   rides: Record<string, number>;
   rideFormulas?: Record<string, string>;
+  rideItemTerms?: Record<string, RideItemTerm[]>;
   totalRev: number;
   cash: number;
   visa: number;
@@ -82,6 +98,12 @@ export interface RetailWorkbookParseResult {
   manualEntries: ManualInputEntry[];
 }
 
+export interface AmbiguousCandidateEntry {
+  itemCode: string;
+  itemName: string;
+  systemQty: number;
+}
+
 export interface SettlementSheetRow {
   id: string;
   date: string;
@@ -99,7 +121,10 @@ export interface SettlementSheetRow {
   payType?: string;
   suggestionNote?: string;
   isSuggestion?: boolean;
-  reviewStatus?: 'draft_review' | 'approved';
+  isAmbiguous?: boolean;
+  ambiguousCandidates?: AmbiguousCandidateEntry[];
+  candidateCount?: number;
+  reviewStatus?: 'draft_review' | 'needs_review' | 'approved';
 }
 
 export function formatDateDisplay(ymdStr: string): string {
@@ -167,9 +192,14 @@ export function parseDelimitedManualText(
 
     let detectedDate: string | null = null;
     let detectedAmount: number | null = null;
+    let detectedRide: string | undefined;
+    let detectedFormula: string | undefined;
+    let detectedItemCode: string | undefined;
+    let detectedPayType: string | undefined;
 
     for (const rawCol of cols) {
       const col = rawCol.trim().replace(/^"|"$/g, '');
+      if (!col) continue;
       if (!detectedDate) {
         const d = normalizeCellDate(col, fallbackYear);
         if (d) {
@@ -177,14 +207,40 @@ export function parseDelimitedManualText(
           continue;
         }
       }
+      if (!detectedFormula && (col.startsWith('=') || /^\d+(?:\.\d+)?\*\d+(?:\.\d+)?/.test(col))) {
+        detectedFormula = col;
+        continue;
+      }
+      if (!detectedPayType && /^(كاش|فيزا|C\/L|ديبوزيت|كوبون)$/i.test(col)) {
+        detectedPayType = col;
+        continue;
+      }
+      if (!detectedRide) {
+        const rideMatch = MAJOR_RIDE_COLUMNS.find((r) => r.toLowerCase() === col.toLowerCase());
+        if (rideMatch) {
+          detectedRide = rideMatch;
+          continue;
+        }
+      }
       const numVal = Number(col.replace(/,/g, ''));
-      if (col !== '' && Number.isFinite(numVal) && detectedAmount === null) {
-        detectedAmount = numVal;
+      if (Number.isFinite(numVal)) {
+        if (detectedRide && !detectedFormula && !detectedItemCode && cols.length >= 4) {
+          detectedItemCode = col;
+        } else if (detectedAmount === null) {
+          detectedAmount = numVal;
+        }
       }
     }
 
-    if (detectedDate && detectedAmount !== null) {
-      entries.push({ date: detectedDate, manualTotal: detectedAmount });
+    if (detectedDate && (detectedAmount !== null || detectedFormula)) {
+      entries.push({
+        date: detectedDate,
+        manualTotal: detectedAmount ?? (undefined as unknown as number),
+        ...(detectedRide ? { rideCol: detectedRide } : {}),
+        ...(detectedFormula ? { manualFormula: detectedFormula } : {}),
+        ...(detectedItemCode ? { itemCode: detectedItemCode } : {}),
+        ...(detectedPayType ? { payType: detectedPayType } : {}),
+      });
     }
   }
   return entries;
@@ -589,6 +645,7 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Dream Park ERP';
   wb.created = new Date();
+  wb.calcProperties.fullCalcOnLoad = true;
 
   const periodSuffix = startDate && endDate ? ` — من ${formatDateDisplay(startDate)} إلى ${formatDateDisplay(endDate)}` : '';
 
@@ -785,7 +842,9 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
       String(name || '')
     );
 
-  const effectiveCatalog = [...effectiveCatalogRaw].sort((a, b) => {
+  const effectiveCatalog = [...effectiveCatalogRaw]
+    .filter((item) => Number(item.unitPrice) > 0)
+    .sort((a, b) => {
     const rA = a.rideColumn || a.gameName || '';
     const rB = b.rideColumn || b.gameName || '';
     const idxA = rideColumns.indexOf(rA);
@@ -856,7 +915,8 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
   const escFormulaStr = (s: string) => String(s || '').replace(/"/g, '""');
 
   // =========================================================================
-  // Sheet 5 (Hidden Helper): مراقبة الفروق 1-to-1 بترقيم تسلسلي للفروق غير الصفرية فقط
+  // Sheet 4B (Hidden Reference & Live Per-Term Variance Engine): خريطة_الأكواد
+  // يربط كل بند (qty*price) في الشيت 1 بخلية الشيت 2 المقابلة عبر FORMULATEXT لفصل الفروق متعددة الأصناف في صفوف مستقلة
   // =========================================================================
   const manualSheetName = sheetNames.manual || 'الكاش والخزنة';
   const systemRowIndexByDate = new Map<string, number>();
@@ -867,42 +927,154 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
   dailyRows.forEach((d, idx) => {
     dailyRowIndexByDate.set(d.date, s2StartDataRow + idx);
   });
+  const systemBreakdownByDate = new Map<string, SystemBreakdownRow>();
+  systemBreakdownRows.forEach((sRow) => {
+    systemBreakdownByDate.set(sRow.date, sRow);
+  });
 
   const orderedDates =
     dailyRows.length > 0
       ? dailyRows.map((d) => d.date)
       : systemBreakdownRows.map((s) => s.date);
 
-  const trackerSheetName = 'مراقبة الفروق';
-  const wsTracker = wb.addWorksheet(trackerSheetName, {
+  const codeMapSheetName = 'خريطة_الأكواد';
+  const wsCodeMap = wb.addWorksheet(codeMapSheetName, {
     state: 'hidden',
     views: [{ rightToLeft: true }],
   });
-  wsTracker.addRow(['التاريخ', 'اللعبة', 'الفرق', 'الترتيب']);
+  wsCodeMap.addRow([
+    'التاريخ', // A
+    'اللعبة', // B
+    'ترتيب_البند', // C
+    'كود_الصنف', // D
+    'اسم_الصنف', // E
+    'كود_الوحدة', // F
+    'الوحدة', // G
+    'الكمية_الأساسية', // H
+    'السعر', // I
+    'نوع_التحصيل', // J
+    'مرشحي_السعر', // K
+    'نص_المعادلة', // L
+    'البند_المستخرج', // M
+    'كمية_يدوية', // N
+    'سعر_يدوي', // O
+    'وضع_الخلية', // P
+    'فرق_البند', // Q
+    'العداد', // R
+    'الترتيب', // S
+  ]);
 
-  let trackerRowCursor = 2;
+  let codeMapCursor = 2;
   for (const date of orderedDates) {
     const s1RowNum = systemRowIndexByDate.get(date);
     const s2RowNum = dailyRowIndexByDate.get(date);
     if (s1RowNum === undefined || s2RowNum === undefined) continue;
+    const sRow = systemBreakdownByDate.get(date);
+    const dispDate = formatDateDisplay(date);
 
     for (let rIdx = 0; rIdx < rideColumns.length; rIdx++) {
-      const rideCol = rideColumns[rIdx];
+      const col = rideColumns[rIdx];
       const excelColLetter = wsManual.getColumn(2 + rIdx).letter; // B..O
-      const tRow = trackerRowCursor++;
-      const varianceFormula = `IF(COUNT('${manualSheetName}'!${excelColLetter}${s2RowNum})=0,0,'${systemSheetName}'!${excelColLetter}${s1RowNum}-'${manualSheetName}'!${excelColLetter}${s2RowNum})`;
-      const rankFormula = `IF(C${tRow}=0,0,COUNTIF($C$2:C${tRow},"<>0"))`;
+      const s1CellRef = `'${systemSheetName}'!${excelColLetter}${s1RowNum}`;
+      const s2CellRef = `'${manualSheetName}'!${excelColLetter}${s2RowNum}`;
 
-      wsTracker.addRow([
-        formatDateDisplay(date),
-        rideCol,
-        { formula: varianceFormula, result: 0 },
-        { formula: rankFormula, result: 0 },
-      ]);
+      const validTerms = (sRow?.rideItemTerms?.[col] || []).filter((t) => Number(t.unitPrice) > 0);
+      const byPrice = new Map<number, RideItemTerm[]>();
+      for (const t of validTerms) {
+        const p = round2(t.unitPrice);
+        const list = byPrice.get(p) || [];
+        list.push(t);
+        byPrice.set(p, list);
+      }
+
+      // نضيف بنود السيستم المرتبة + خانة إضافية واحدة (overflow / zero-base) لالتقاط أي بند إضافي أو خلية صفرية الأساس
+      const cellSlots: Array<{
+        termIndex: number;
+        itemCode: string;
+        itemName: string;
+        unitCode: string;
+        unitName: string;
+        qty: number;
+        unitPrice: number;
+        payType: string;
+        candidateWarning: string;
+      }> = validTerms.map((t, idx) => {
+        const p = round2(t.unitPrice);
+        const samePriceGroup = byPrice.get(p) || [];
+        const candidateWarning =
+          samePriceGroup.length > 1
+            ? `مراجعة مطلوبة — محتمل: ${samePriceGroup
+                .map((x) => (x.itemCode ? `${x.itemName} (كود ${x.itemCode})` : x.itemName))
+                .join(' أو ')}`
+            : '';
+        return {
+          termIndex: idx + 1,
+          itemCode: t.itemCode,
+          itemName: t.itemName,
+          unitCode: t.unitCode || '1',
+          unitName: t.unitName || 'تذكرة',
+          qty: t.qty,
+          unitPrice: p,
+          payType: t.payType || 'كاش',
+          candidateWarning,
+        };
+      });
+
+      cellSlots.push({
+        termIndex: validTerms.length + 1,
+        itemCode: '',
+        itemName: '',
+        unitCode: '1',
+        unitName: 'تذكرة',
+        qty: 0,
+        unitPrice: 0,
+        payType: 'كاش',
+        candidateWarning: '',
+      });
+
+      const firstTermRow = codeMapCursor;
+      for (const slot of cellSlots) {
+        const mRow = codeMapCursor++;
+        const formulaTextExpr = `IFERROR(SUBSTITUTE(SUBSTITUTE(_xlfn.FORMULATEXT(${s2CellRef}),"=","")," ",""),"")`;
+        const signedNormExpr = `IF(LEFT(L${mRow},1)="-","-"&SUBSTITUTE(MID(L${mRow},2,999),"-","+-"),SUBSTITUTE(L${mRow},"-","+-"))`;
+        const tokenExpr = `IF(L${mRow}="","",TRIM(MID(SUBSTITUTE(${signedNormExpr},"+",REPT(" ",250)),(C${mRow}-1)*250+1,250)))`;
+        const manQtyExpr = `IF(M${mRow}="","",IFERROR(VALUE(LEFT(M${mRow},FIND("*",M${mRow})-1)),""))`;
+        const manPriceExpr = `IF(M${mRow}="","",IFERROR(VALUE(MID(M${mRow},FIND("*",M${mRow})+1,99)),""))`;
+        const cellModeExpr = `IF(COUNT(${s2CellRef})=0,"",IF(ISNUMBER(N$${firstTermRow}),"F","L"))`;
+        const termDiffExpr = `IF(P${mRow}="",0,IF(P${mRow}="L",IF(C${mRow}=1,ROUND(${s2CellRef}-${s1CellRef},2),0),IF(M${mRow}="",ROUND(-H${mRow}*I${mRow},2),IF(ISNUMBER(N${mRow})*ISNUMBER(O${mRow})=0,IF(H${mRow}>0,IFERROR(ROUND(VALUE(M${mRow})-H${mRow}*I${mRow},2),0),0),IF(ABS(O${mRow}-I${mRow})<=0.001,ROUND((N${mRow}-H${mRow})*I${mRow},2),ROUND(N${mRow}*O${mRow}-H${mRow}*I${mRow},2))))))`;
+        const counterExpr =
+          mRow === 2
+            ? `IF(ABS(Q2)>0.001,1,0)`
+            : `R${mRow - 1}+IF(ABS(Q${mRow})>0.001,1,0)`;
+        const rankExpr = `IF(ABS(Q${mRow})>0.001,R${mRow},0)`;
+
+        wsCodeMap.addRow([
+          dispDate,
+          col,
+          slot.termIndex,
+          slot.itemCode,
+          slot.itemName,
+          slot.unitCode,
+          slot.unitName,
+          slot.qty,
+          slot.unitPrice,
+          slot.payType,
+          slot.candidateWarning,
+          { formula: formulaTextExpr },
+          { formula: tokenExpr },
+          { formula: manQtyExpr },
+          { formula: manPriceExpr },
+          { formula: cellModeExpr },
+          { formula: termDiffExpr },
+          { formula: counterExpr },
+          { formula: rankExpr },
+        ]);
+      }
     }
   }
-  const trackerLastRow = Math.max(2, trackerRowCursor - 1);
-  const totalPairs = Math.max(0, trackerRowCursor - 2);
+  const codeMapRowCount = Math.max(0, codeMapCursor - 2);
+  const hasCodeMapData = codeMapRowCount > 0;
+  const codeMapEndRow = Math.max(2, codeMapCursor - 1);
 
   // =========================================================================
   // Sheet 3: الشيت التالت - التسوية (صفوف مضغوطة تبدأ من الصف 2 وتترص تحت بعضها مباشرة)
@@ -955,6 +1127,16 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
             }
           : sr.itemCode;
 
+      const formattedAmbigNote =
+        sr.isAmbiguous && sr.ambiguousCandidates && sr.ambiguousCandidates.length > 0 && !(sr.suggestionNote || '').includes('مراجعة مطلوبة')
+          ? `مراجعة مطلوبة — محتمل: ${sr.ambiguousCandidates
+              .map((c) => (c.itemCode ? `${c.itemName} (كود ${c.itemCode})` : c.itemName))
+              .join(' أو ')}`
+          : sr.suggestionNote;
+      const notesCellVal = sr.isAmbiguous && formattedAmbigNote
+        ? formattedAmbigNote
+        : { formula: notesFormula, result: sr.suggestionNote || '' };
+
       const row = wsSettlement.addRow([
         formatDateDisplay(sr.date),
         sr.rideColumn || '',
@@ -966,7 +1148,7 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
         { formula: qtyFormula, result: sr.quantity },
         priceCellVal,
         { formula: totalFormula, result: sr.total },
-        { formula: notesFormula, result: sr.suggestionNote || '' },
+        notesCellVal,
         sr.payType || 'كاش',
       ]);
       row.height = 22;
@@ -1006,56 +1188,118 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
     });
     s3LastDataRow = 1 + settlementRows.length;
   } else {
-    // توليد صفوف تسوية مضغوطة تبدأ من الصف 2 (Row 2, 3, 4...) وتسحب أي فرق غير صفري بالترتيب مباشرة
-    const compactRowCount = totalPairs > 0 ? Math.min(100, totalPairs) : 0;
+    // توليد صفوف تسوية مضغوطة تبدأ من الصف 2 (Row 2, 3, 4...) وتسحب كل بند فرق غير صفري من خريطة_الأكواد بالترتيب مباشرة
+    const compactRowCount = codeMapRowCount > 0 ? Math.min(150, codeMapRowCount) : 0;
+    const mapDateRange = `'${codeMapSheetName}'!$A$2:$A$${codeMapEndRow}`;
+    const mapRideRange = `'${codeMapSheetName}'!$B$2:$B$${codeMapEndRow}`;
+    const mapCodeRange = `'${codeMapSheetName}'!$D$2:$D$${codeMapEndRow}`;
+    const mapNameRange = `'${codeMapSheetName}'!$E$2:$E$${codeMapEndRow}`;
+    const mapUnitCodeRange = `'${codeMapSheetName}'!$F$2:$F$${codeMapEndRow}`;
+    const mapUnitNameRange = `'${codeMapSheetName}'!$G$2:$G$${codeMapEndRow}`;
+    const mapPriceRange = `'${codeMapSheetName}'!$I$2:$I$${codeMapEndRow}`;
+    const mapPayRange = `'${codeMapSheetName}'!$J$2:$J$${codeMapEndRow}`;
+    const mapCandNoteRange = `'${codeMapSheetName}'!$K$2:$K$${codeMapEndRow}`;
+    const mapManPriceRange = `'${codeMapSheetName}'!$O$2:$O$${codeMapEndRow}`;
+    const mapModeRange = `'${codeMapSheetName}'!$P$2:$P$${codeMapEndRow}`;
+    const mapDiffRange = `'${codeMapSheetName}'!$Q$2:$Q$${codeMapEndRow}`;
+    const mapRankRange = `'${codeMapSheetName}'!$S$2:$S$${codeMapEndRow}`;
+
+    const catRideRange = `'${catalogSheetName}'!$F$2:$F$${catEndRow}`;
+    const catPriceRange = `'${catalogSheetName}'!$E$2:$E$${catEndRow}`;
+    const catNameRange = `'${catalogSheetName}'!$A$2:$A$${catEndRow}`;
+
     for (let i = 0; i < compactRowCount; i++) {
       const excelRowNum = 2 + i;
-      const rankExpr = `ROW()-1`;
+      const rankMatchExpr = `MATCH(ROW()-1,${mapRankRange},0)`;
 
-      const dateFormula = `IFERROR(INDEX('${trackerSheetName}'!$A$2:$A$${trackerLastRow},MATCH(${rankExpr},'${trackerSheetName}'!$D$2:$D$${trackerLastRow},0)),"")`;
-      const rideFormula = `IFERROR(INDEX('${trackerSheetName}'!$B$2:$B$${trackerLastRow},MATCH(${rankExpr},'${trackerSheetName}'!$D$2:$D$${trackerLastRow},0)),"")`;
-      const varianceFormula = `IFERROR(INDEX('${trackerSheetName}'!$C$2:$C$${trackerLastRow},MATCH(${rankExpr},'${trackerSheetName}'!$D$2:$D$${trackerLastRow},0)),"")`;
+      const dateFormula = `IFERROR(INDEX(${mapDateRange},${rankMatchExpr}),"")`;
+      const rideFormula = `IFERROR(INDEX(${mapRideRange},${rankMatchExpr}),"")`;
+      const varianceFormula = `IFERROR(INDEX(${mapDiffRange},${rankMatchExpr}),"")`;
 
-      const itemNameFormula = hasCatalogData
-        ? `IF($C${excelRowNum}="","",IFERROR(INDEX('${catalogSheetName}'!$A$2:$A$${catEndRow},MATCH($B${excelRowNum},'${catalogSheetName}'!$F$2:$F$${catEndRow},0)),""))`
-        : `IF($C${excelRowNum}="","","")`;
+      const directMapName = `INDEX(${mapNameRange},${rankMatchExpr})`;
+      const directMapCode = `INDEX(${mapCodeRange},${rankMatchExpr})`;
+      const directMapUnitCode = `INDEX(${mapUnitCodeRange},${rankMatchExpr})`;
+      const directMapUnitName = `INDEX(${mapUnitNameRange},${rankMatchExpr})`;
+      const directMapPrice = `INDEX(${mapPriceRange},${rankMatchExpr})`;
+      const directMapManPrice = `INDEX(${mapManPriceRange},${rankMatchExpr})`;
+      const directMapPay = `INDEX(${mapPayRange},${rankMatchExpr})`;
+      const directMapMode = `INDEX(${mapModeRange},${rankMatchExpr})`;
 
-      const itemCodeFormula = hasCatalogData
-        ? `IF($C${excelRowNum}="","",IFERROR(INDEX('${catalogSheetName}'!$B$2:$B$${catEndRow},MATCH($E${excelRowNum},'${catalogSheetName}'!$A$2:$A$${catEndRow},0)),""))`
-        : `IF($C${excelRowNum}="","","")`;
+      // عند تعديل بند المعادلة نفسه (وضع "F" وبند معروف بنفس السعر)، يُسحب اسم الصنف المباشر للبند؛ وعند الإدخال الإجمالي الخام ("L") أو إضافة بند جديد بسعر مختلف، يُطابق بالسعر
+      const targetPriceExpr = `IF(ISNUMBER(${directMapManPrice}),${directMapManPrice},ABS($C${excelRowNum}))`;
+      const exactCatPriceExpr = `LOOKUP(2,1/((${catRideRange}=$B${excelRowNum})*(${catPriceRange}=${targetPriceExpr})),${catNameRange})`;
+      const divCatPriceExpr = `LOOKUP(2,1/((${catRideRange}=$B${excelRowNum})*(${catPriceRange}>0)*(${catPriceRange}<=ABS($C${excelRowNum}))*(MOD(ABS($C${excelRowNum}),${catPriceRange})=0)),${catNameRange})`;
+      const fallbackCatRideExpr = `INDEX(${catNameRange},MATCH($B${excelRowNum},${catRideRange},0))`;
+      const catalogNameFallback = hasCatalogData
+        ? `IFERROR(${exactCatPriceExpr},IFERROR(${divCatPriceExpr},IFERROR(${fallbackCatRideExpr},"")))`
+        : `""`;
 
-      const unitCodeFormula = hasCatalogData
-        ? `IF($C${excelRowNum}="","",IFERROR(INDEX('${catalogSheetName}'!$C$2:$C$${catEndRow},MATCH($E${excelRowNum},'${catalogSheetName}'!$A$2:$A$${catEndRow},0)),"1"))`
-        : `IF($C${excelRowNum}="","","1")`;
+      const mapExactPriceNameExpr = `LOOKUP(2,1/((${mapDateRange}=$A${excelRowNum})*(${mapRideRange}=$B${excelRowNum})*(${mapPriceRange}>0)*(${mapPriceRange}=${targetPriceExpr})),${mapNameRange})`;
+      const mapDivisibleNameExpr = `LOOKUP(2,1/((${mapDateRange}=$A${excelRowNum})*(${mapRideRange}=$B${excelRowNum})*(${mapPriceRange}>0)*(${mapPriceRange}<=ABS($C${excelRowNum}))*(MOD(ABS($C${excelRowNum}),${mapPriceRange})=0)),${mapNameRange})`;
+      const smartFallbackNameExpr = `IFERROR(${mapExactPriceNameExpr},IFERROR(${mapDivisibleNameExpr},${catalogNameFallback}))`;
 
-      const unitNameFormula = hasCatalogData
-        ? `IF($C${excelRowNum}="","",IFERROR(INDEX('${catalogSheetName}'!$D$2:$D$${catEndRow},MATCH($E${excelRowNum},'${catalogSheetName}'!$A$2:$A$${catEndRow},0)),"تذكرة"))`
-        : `IF($C${excelRowNum}="","","تذكرة")`;
+      const useDirectTermCond = `(${directMapMode}="F")*(${directMapName}<>"")*IF(ISNUMBER(${directMapManPrice}),ABS(${directMapManPrice}-${directMapPrice})<=0.001,1)`;
+      const itemNameFormula = hasCodeMapData
+        ? `IF($C${excelRowNum}="","",IF(${useDirectTermCond}>0,${directMapName},${smartFallbackNameExpr}))`
+        : `IF($C${excelRowNum}="","",${catalogNameFallback})`;
 
-      const unitPriceFormula = hasCatalogData
-        ? `IF($C${excelRowNum}="","",IFERROR(INDEX('${catalogSheetName}'!$E$2:$E$${catEndRow},MATCH($E${excelRowNum},'${catalogSheetName}'!$A$2:$A$${catEndRow},0)),0))`
-        : `IF($C${excelRowNum}="","",0)`;
+      const isSameAsDirectName = `($E${excelRowNum}=${directMapName})*(${directMapName}<>"")`;
+
+      const catCodeLookup = hasCatalogData
+        ? `IFERROR(INDEX('${catalogSheetName}'!$B$2:$B$${catEndRow},MATCH($E${excelRowNum},${catNameRange},0)),"")`
+        : `""`;
+      const itemCodeFormula = hasCodeMapData
+        ? `IF($C${excelRowNum}="","",IF(${isSameAsDirectName}>0,${directMapCode},IFERROR(INDEX(${mapCodeRange},MATCH($E${excelRowNum},${mapNameRange},0)),${catCodeLookup})))`
+        : `IF($C${excelRowNum}="","",${catCodeLookup})`;
+
+      const catUnitCodeLookup = hasCatalogData
+        ? `IFERROR(INDEX('${catalogSheetName}'!$C$2:$C$${catEndRow},MATCH($E${excelRowNum},${catNameRange},0)),"1")`
+        : `"1"`;
+      const unitCodeFormula = hasCodeMapData
+        ? `IF($C${excelRowNum}="","",IF(${isSameAsDirectName}>0,${directMapUnitCode},IFERROR(INDEX(${mapUnitCodeRange},MATCH($E${excelRowNum},${mapNameRange},0)),${catUnitCodeLookup})))`
+        : `IF($C${excelRowNum}="","",${catUnitCodeLookup})`;
+
+      const catUnitNameLookup = hasCatalogData
+        ? `IFERROR(INDEX('${catalogSheetName}'!$D$2:$D$${catEndRow},MATCH($E${excelRowNum},${catNameRange},0)),"تذكرة")`
+        : `"تذكرة"`;
+      const unitNameFormula = hasCodeMapData
+        ? `IF($C${excelRowNum}="","",IF(${isSameAsDirectName}>0,${directMapUnitName},IFERROR(INDEX(${mapUnitNameRange},MATCH($E${excelRowNum},${mapNameRange},0)),${catUnitNameLookup})))`
+        : `IF($C${excelRowNum}="","",${catUnitNameLookup})`;
+
+      const catPriceLookup = hasCatalogData
+        ? `IFERROR(INDEX(${catPriceRange},MATCH($E${excelRowNum},${catNameRange},0)),0)`
+        : `0`;
+      const unitPriceFormula = hasCodeMapData
+        ? `IF($C${excelRowNum}="","",IF(${isSameAsDirectName}>0,${directMapPrice},IFERROR(INDEX(${mapPriceRange},MATCH($E${excelRowNum},${mapNameRange},0)),IF(${catPriceLookup}>0,${catPriceLookup},IF(ISNUMBER(${directMapManPrice}),${directMapManPrice},0)))))`
+        : `IF($C${excelRowNum}="","",${catPriceLookup})`;
 
       const qtyFormula = `IF($C${excelRowNum}="","",IF($I${excelRowNum}<=0,0,TRUNC($C${excelRowNum}/$I${excelRowNum})))`;
       const totalFormula = `IF($C${excelRowNum}="","",$H${excelRowNum}*$I${excelRowNum})`;
-      const notesFormula = `IF($C${excelRowNum}="","",IF($I${excelRowNum}<=0,"يرجى تحديد السعر",IF(MOD(ABS($C${excelRowNum}),$I${excelRowNum})=0,"مقفل بالكامل","متبقي "&ROUND(MOD(ABS($C${excelRowNum}),$I${excelRowNum}),2)&" جنيه")))`;
-      const payTypeFormula = hasCatalogData
-        ? `IF($C${excelRowNum}="","",IFERROR(INDEX('${catalogSheetName}'!$G$2:$G$${catEndRow},MATCH($E${excelRowNum},'${catalogSheetName}'!$A$2:$A$${catEndRow},0)),"كاش"))`
-        : `IF($C${excelRowNum}="","","كاش")`;
+      const baseNotesExpr = `IF($I${excelRowNum}<=0,"يرجى تحديد السعر",IF(MOD(ABS($C${excelRowNum}),$I${excelRowNum})=0,"مقفل بالكامل","متبقي "&ROUND(MOD(ABS($C${excelRowNum}),$I${excelRowNum}),2)&" جنيه"))`;
+      const liveAmbigCandExpr = `IFERROR(LOOKUP(2,1/((${mapDateRange}=$A${excelRowNum})*(${mapRideRange}=$B${excelRowNum})*(${mapPriceRange}=$I${excelRowNum})),${mapCandNoteRange}),"مراجعة مطلوبة — عدة أصناف بنفس السعر")`;
+      const notesFormula = hasCodeMapData
+        ? `IF($C${excelRowNum}="","",IF(COUNTIFS(${mapDateRange},$A${excelRowNum},${mapRideRange},$B${excelRowNum},${mapPriceRange},$I${excelRowNum})>1,${liveAmbigCandExpr},${baseNotesExpr}))`
+        : `IF($C${excelRowNum}="","",${baseNotesExpr})`;
+      const catPayLookup = hasCatalogData
+        ? `IFERROR(INDEX('${catalogSheetName}'!$G$2:$G$${catEndRow},MATCH($E${excelRowNum},${catNameRange},0)),"كاش")`
+        : `"كاش"`;
+      const payTypeFormula = hasCodeMapData
+        ? `IF($C${excelRowNum}="","",IF(${isSameAsDirectName}>0,${directMapPay},IFERROR(INDEX(${mapPayRange},MATCH($E${excelRowNum},${mapNameRange},0)),${catPayLookup})))`
+        : `IF($C${excelRowNum}="","",${catPayLookup})`;
 
       const row = wsSettlement.addRow([
-        { formula: dateFormula, result: '' },
-        { formula: rideFormula, result: '' },
-        { formula: varianceFormula, result: '' },
-        { formula: itemCodeFormula, result: '' },
-        { formula: itemNameFormula, result: '' },
-        { formula: unitCodeFormula, result: '' },
-        { formula: unitNameFormula, result: '' },
-        { formula: qtyFormula, result: '' },
-        { formula: unitPriceFormula, result: '' },
-        { formula: totalFormula, result: '' },
-        { formula: notesFormula, result: '' },
-        { formula: payTypeFormula, result: '' },
+        { formula: dateFormula },
+        { formula: rideFormula },
+        { formula: varianceFormula },
+        { formula: itemCodeFormula },
+        { formula: itemNameFormula },
+        { formula: unitCodeFormula },
+        { formula: unitNameFormula },
+        { formula: qtyFormula },
+        { formula: unitPriceFormula },
+        { formula: totalFormula },
+        { formula: notesFormula },
+        { formula: payTypeFormula },
       ]);
       row.height = 22;
 
@@ -1100,6 +1344,26 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
       to: { row: s3LastDataRow, column: s3Headers.length },
     };
 
+    // تلوين الصف بالكامل بالأحمر الفاتح (#FDE8E8) ونص أحمر داكن (#9B1C1C) عند وجود "مراجعة مطلوبة"
+    wsSettlement.addConditionalFormatting({
+      ref: `A2:L${s3LastDataRow}`,
+      rules: [
+        {
+          type: 'expression',
+          formulae: ['ISNUMBER(SEARCH("مراجعة مطلوبة",$K2))'],
+          priority: 1,
+          style: {
+            fill: {
+              type: 'pattern',
+              pattern: 'solid',
+              bgColor: { argb: 'FFFDE8E8' },
+            },
+            font: { bold: true, color: { argb: 'FF9B1C1C' } },
+          },
+        },
+      ],
+    });
+
     wsSettlement.addConditionalFormatting({
       ref: `K2:K${s3LastDataRow}`,
       rules: [
@@ -1107,7 +1371,7 @@ export async function buildThreeSheetReconciliationWorkbook(params: {
           type: 'containsText',
           operator: 'containsText',
           text: 'متبقي',
-          priority: 1,
+          priority: 2,
           style: {
             fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: 'FFFEE2E2' } },
             font: { bold: true, color: { argb: 'FF991B1B' } },

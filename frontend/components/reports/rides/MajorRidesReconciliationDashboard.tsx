@@ -59,8 +59,18 @@ const fmtMoney = (n: number) =>
 
 const STORAGE_KEY_PREFIX = 'majorRidesReconciliation:v1:';
 
+const PAY_TYPE_OPTIONS = ['كاش', 'فيزا', 'C/L', 'ديبوزيت', 'كوبون'] as const;
+
+interface TierManualEntry {
+  id: string;
+  date: string;
+  rideCol: string;
+  manualFormula: string;
+}
+
 interface PersistedRangeState {
   dailyCashMap?: Record<string, string>;
+  tierEntries?: TierManualEntry[];
   rows?: SettlementSheetRow[];
   settlementMode?: 'egp' | 'tickets';
   tolerance?: number;
@@ -87,6 +97,32 @@ function writePersistedRange(sDate: string, eDate: string, state: PersistedRange
   }
 }
 
+async function fetchWithRetry(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  retries = 2,
+  delayMs = 800
+): Promise<Response> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const res = await fetch(input, init);
+      if (res.status >= 502 && res.status <= 504 && attempt < retries) {
+        await new Promise((r) => setTimeout(r, delayMs));
+        continue;
+      }
+      return res;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, delayMs));
+        continue;
+      }
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('تعذر الاتصال بالخادم');
+}
+
 export function MajorRidesReconciliationDashboard() {
   const [startDate, setStartDate] = useState('2026-11-01');
   const [endDate, setEndDate] = useState('2026-11-30');
@@ -94,6 +130,10 @@ export function MajorRidesReconciliationDashboard() {
   const [settlementMode, setSettlementMode] = useState<'egp' | 'tickets'>('egp');
   const [pasteText, setPasteText] = useState('');
   const [dailyCashMap, setDailyCashMap] = useState<Record<string, string>>({});
+  const [tierEntries, setTierEntries] = useState<TierManualEntry[]>([]);
+  const [tierDate, setTierDate] = useState('2026-11-01');
+  const [tierRideCol, setTierRideCol] = useState('R.Coaster');
+  const [tierFormula, setTierFormula] = useState('');
   const [hasUnsavedCashEdits, setHasUnsavedCashEdits] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [result, setResult] = useState<CompareResponse | null>(null);
@@ -106,10 +146,11 @@ export function MajorRidesReconciliationDashboard() {
   const [activePickerRowId, setActivePickerRowId] = useState<string | null>(null);
   const [pickerSearch, setPickerSearch] = useState<string>('');
 
-  // جلب كتالوج أصناف الألعاب الكبرى الحقيقي من الـ API مرة واحدة
+  // جلب كتالوج أصناف الألعاب الكبرى الحقيقي من الـ API مرتبطاً بنطاق التاريخ
   useEffect(() => {
     let active = true;
-    fetch('/api/reports/rides-reconciliation/catalog')
+    const qs = new URLSearchParams({ startDate, endDate }).toString();
+    fetchWithRetry(`/api/reports/rides-reconciliation/catalog?${qs}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
         if (active && json?.success && Array.isArray(json.items)) {
@@ -122,26 +163,44 @@ export function MajorRidesReconciliationDashboard() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [startDate, endDate]);
 
-  const buildManualEntriesFromMap = useCallback((cashMap: Record<string, string>): ManualInputEntry[] => {
-    const entries: ManualInputEntry[] = [];
-    for (const [date, raw] of Object.entries(cashMap)) {
-      const trimmed = raw.trim();
-      if (trimmed === '') continue;
-      const num = Number(trimmed.replace(/,/g, ''));
-      if (Number.isFinite(num)) {
-        entries.push({ date, manualTotal: num });
+  const buildManualEntriesFromMap = useCallback(
+    (cashMap: Record<string, string>, customTiers: TierManualEntry[] = []): ManualInputEntry[] => {
+      const entries: ManualInputEntry[] = [];
+      const tierDates = new Set<string>();
+      for (const t of customTiers) {
+        const d = t.date.trim();
+        const f = t.manualFormula.trim();
+        if (!d || !f) continue;
+        tierDates.add(d);
+        entries.push({
+          date: d,
+          rideCol: t.rideCol,
+          manualFormula: f,
+          manualTotal: Number.isFinite(Number(f)) ? Number(f) : (undefined as unknown as number),
+        });
       }
-    }
-    return entries.sort((a, b) => a.date.localeCompare(b.date));
-  }, []);
+      for (const [date, raw] of Object.entries(cashMap)) {
+        if (tierDates.has(date)) continue;
+        const trimmed = raw.trim();
+        if (trimmed === '') continue;
+        const num = Number(trimmed.replace(/,/g, ''));
+        if (Number.isFinite(num)) {
+          entries.push({ date, manualTotal: num });
+        }
+      }
+      return entries.sort((a, b) => a.date.localeCompare(b.date));
+    },
+    []
+  );
 
   const runCompare = useCallback(
     async ({
       sDate = startDate,
       eDate = endDate,
       cashMap = dailyCashMap,
+      tiers = tierEntries,
       tol = tolerance,
       mode = settlementMode,
       preserveExistingRows = true,
@@ -151,6 +210,7 @@ export function MajorRidesReconciliationDashboard() {
       sDate?: string;
       eDate?: string;
       cashMap?: Record<string, string>;
+      tiers?: TierManualEntry[];
       tol?: number;
       mode?: 'egp' | 'tickets';
       preserveExistingRows?: boolean;
@@ -165,8 +225,8 @@ export function MajorRidesReconciliationDashboard() {
       setLoading(true);
       setError(null);
       try {
-        const manualEntries = buildManualEntriesFromMap(cashMap);
-        const res = await fetch('/api/reports/rides-reconciliation/compare', {
+        const manualEntries = buildManualEntriesFromMap(cashMap, tiers);
+        const res = await fetchWithRetry('/api/reports/rides-reconciliation/compare', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -192,6 +252,7 @@ export function MajorRidesReconciliationDashboard() {
           if (existing && Math.abs(existing.difference - incoming.difference) < 0.01) {
             return {
               ...incoming,
+              rideColumn: existing.rideColumn || incoming.rideColumn,
               itemCode: existing.itemCode,
               itemName: existing.itemName,
               unitCode: existing.unitCode,
@@ -199,6 +260,7 @@ export function MajorRidesReconciliationDashboard() {
               quantity: existing.quantity,
               unitPrice: existing.unitPrice,
               total: existing.total,
+              payType: existing.payType || incoming.payType || 'كاش',
             };
           }
           return incoming;
@@ -226,7 +288,7 @@ export function MajorRidesReconciliationDashboard() {
         setLoading(false);
       }
     },
-    [startDate, endDate, dailyCashMap, tolerance, settlementMode, buildManualEntriesFromMap, rows]
+    [startDate, endDate, dailyCashMap, tierEntries, tolerance, settlementMode, buildManualEntriesFromMap, rows]
   );
 
   // تحميل المسودة المحفوظة وتقرير الأساس تلقائياً عند فتح الصفحة أو تغيير نطاق التاريخ
@@ -234,11 +296,14 @@ export function MajorRidesReconciliationDashboard() {
     const rangeKey = `${startDate}_${endDate}`;
     const saved = readPersistedRange(startDate, endDate);
     const initialCash = saved?.dailyCashMap || {};
+    const initialTiers = Array.isArray(saved?.tierEntries) ? saved.tierEntries : [];
     const initialMode = saved?.settlementMode === 'tickets' ? 'tickets' : 'egp';
     const initialTol = typeof saved?.tolerance === 'number' ? saved.tolerance : tolerance;
     const initialRows = Array.isArray(saved?.rows) ? saved.rows : [];
 
     setDailyCashMap(initialCash);
+    setTierEntries(initialTiers);
+    setTierDate(startDate);
     setSettlementMode(initialMode);
     if (typeof saved?.tolerance === 'number') setTolerance(saved.tolerance);
     setRows(initialRows);
@@ -249,6 +314,7 @@ export function MajorRidesReconciliationDashboard() {
       sDate: startDate,
       eDate: endDate,
       cashMap: initialCash,
+      tiers: initialTiers,
       tol: initialTol,
       mode: initialMode,
       preserveExistingRows: true,
@@ -262,11 +328,12 @@ export function MajorRidesReconciliationDashboard() {
     if (hydratedRangeKey !== `${startDate}_${endDate}`) return;
     writePersistedRange(startDate, endDate, {
       dailyCashMap,
+      tierEntries,
       rows,
       settlementMode,
       tolerance,
     });
-  }, [startDate, endDate, hydratedRangeKey, dailyCashMap, rows, settlementMode, tolerance]);
+  }, [startDate, endDate, hydratedRangeKey, dailyCashMap, tierEntries, rows, settlementMode, tolerance]);
 
   const mergeEntriesIntoCashMap = (parsed: ManualInputEntry[]) => {
     const totalsByDate = new Map<string, number>();
@@ -444,6 +511,7 @@ export function MajorRidesReconciliationDashboard() {
         const total = round2(signedQty * price);
         return {
           ...r,
+          rideColumn: item.rideColumn || r.rideColumn,
           itemCode: item.itemCode,
           itemName: item.itemName,
           unitCode: item.unitCode || '1',
@@ -451,6 +519,9 @@ export function MajorRidesReconciliationDashboard() {
           unitPrice: price,
           quantity: signedQty,
           total,
+          payType: item.defaultPayType || r.payType || 'كاش',
+          isAmbiguous: false,
+          reviewStatus: 'draft_review',
           suggestionNote: isExact
             ? `مطابقة تامة: ${Math.abs(signedQty)} × ${price} = ${Math.abs(total)} ج.م`
             : `كتالوج: ${item.gameName || item.rideColumn || 'الألعاب الكبرى'} (${price} ج.م)`,
@@ -485,9 +556,46 @@ export function MajorRidesReconciliationDashboard() {
   );
 
   const liveCashCount = useMemo(
-    () => buildManualEntriesFromMap(dailyCashMap).length,
-    [dailyCashMap, buildManualEntriesFromMap]
+    () => buildManualEntriesFromMap(dailyCashMap, tierEntries).length,
+    [dailyCashMap, tierEntries, buildManualEntriesFromMap]
   );
+
+  const handleAddTierEntry = () => {
+    const f = tierFormula.trim();
+    if (!tierDate || !tierRideCol || !f) return;
+    const nextTiers: TierManualEntry[] = [
+      ...tierEntries,
+      { id: `${tierDate}_${tierRideCol}_${Date.now()}`, date: tierDate, rideCol: tierRideCol, manualFormula: f },
+    ];
+    setTierEntries(nextTiers);
+    setTierFormula('');
+    setHasUnsavedCashEdits(true);
+    runCompare({
+      sDate: startDate,
+      eDate: endDate,
+      cashMap: dailyCashMap,
+      tiers: nextTiers,
+      tol: tolerance,
+      mode: settlementMode,
+      preserveExistingRows: false,
+      markSaved: true,
+    });
+  };
+
+  const handleRemoveTierEntry = (id: string) => {
+    const nextTiers = tierEntries.filter((t) => t.id !== id);
+    setTierEntries(nextTiers);
+    runCompare({
+      sDate: startDate,
+      eDate: endDate,
+      cashMap: dailyCashMap,
+      tiers: nextTiers,
+      tol: tolerance,
+      mode: settlementMode,
+      preserveExistingRows: false,
+      markSaved: true,
+    });
+  };
 
   return (
     <div dir="rtl" className="min-h-screen bg-slate-50 text-slate-900 dark:bg-[#09090b] dark:text-zinc-100 p-4 md:p-6 space-y-6">
@@ -636,6 +744,71 @@ export function MajorRidesReconciliationDashboard() {
               <Save className="h-4 w-4" />
               <span>{loading ? 'جاري التحديث...' : 'حفظ وتحديث التسوية ← الشيت التالت'}</span>
             </button>
+          </div>
+
+          <div className="border-t border-slate-200 pt-3 dark:border-zinc-800 space-y-2">
+            <div className="text-xs font-bold text-slate-700 dark:text-zinc-300">
+              إدخال فرق لعبة / فئة سعرية (مثل <span dir="ltr" className="font-mono">=105*50</span>)
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="date"
+                value={tierDate}
+                onChange={(e) => setTierDate(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-zinc-700 dark:bg-zinc-950"
+              />
+              <select
+                value={tierRideCol}
+                onChange={(e) => setTierRideCol(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold dark:border-zinc-700 dark:bg-zinc-950"
+              >
+                {(result?.rideColumns || []).map((col) => (
+                  <option key={col} value={col}>
+                    {col}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                dir="ltr"
+                value={tierFormula}
+                onChange={(e) => setTierFormula(e.target.value)}
+                placeholder="=105*50 أو =102*50+10*100"
+                className="flex-1 min-w-[150px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-zinc-700 dark:bg-zinc-950"
+              />
+              <button
+                type="button"
+                onClick={handleAddTierEntry}
+                disabled={loading || !tierFormula.trim()}
+                className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-700 disabled:opacity-40 dark:bg-zinc-700"
+              >
+                إضافة ومطابقة
+              </button>
+            </div>
+            {tierEntries.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {tierEntries.map((t) => (
+                  <span
+                    key={t.id}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 px-2.5 py-0.5 text-[11px] font-mono text-orange-800 dark:border-orange-900/60 dark:bg-orange-950/40 dark:text-orange-300"
+                  >
+                    <span>{t.date}</span>
+                    <span>•</span>
+                    <span>{t.rideCol}</span>
+                    <span>•</span>
+                    <span dir="ltr">{t.manualFormula}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveTierEntry(t.id)}
+                      className="text-rose-600 hover:text-rose-800 font-bold"
+                      title="حذف"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -844,6 +1017,7 @@ export function MajorRidesReconciliationDashboard() {
                 <thead className="bg-slate-100 text-slate-600 dark:bg-zinc-800/80 dark:text-zinc-300">
                   <tr>
                     <th className="p-3">التاريخ</th>
+                    <th className="p-3">اللعبة</th>
                     <th className="p-3">الفرق</th>
                     <th className="p-3">كود الصنف</th>
                     <th className="p-3">اسم الصنف</th>
@@ -852,13 +1026,24 @@ export function MajorRidesReconciliationDashboard() {
                     <th className="p-3">الكمية</th>
                     <th className="p-3">السعر</th>
                     <th className="p-3">الاجمالي</th>
+                    <th className="p-3">نوع التحصيل</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
                   {rows.map((r) => (
-                    <tr key={r.id} className="hover:bg-slate-50/80 dark:hover:bg-zinc-800/40">
+                    <tr
+                      key={r.id}
+                      className={
+                        r.isAmbiguous || r.reviewStatus === 'needs_review'
+                          ? 'bg-amber-50/60 hover:bg-amber-50 dark:bg-amber-950/20 dark:hover:bg-amber-950/30'
+                          : 'hover:bg-slate-50/80 dark:hover:bg-zinc-800/40'
+                      }
+                    >
                       <td className="p-2.5 font-mono font-semibold whitespace-nowrap" dir="ltr">
                         {r.date}
+                      </td>
+                      <td className="p-2.5 font-semibold whitespace-nowrap text-slate-700 dark:text-zinc-200">
+                        {r.rideColumn || '—'}
                       </td>
                       <td
                         className={`p-2.5 font-mono tabular-nums font-bold ${
@@ -975,6 +1160,12 @@ export function MajorRidesReconciliationDashboard() {
                             </div>
                           </div>
                         )}
+                        {(r.isAmbiguous || r.reviewStatus === 'needs_review') && (
+                          <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                            <AlertTriangle className="h-3 w-3" />
+                            مراجعة مطلوبة ({r.candidateCount || 'متعدد'} أصناف بنفس السعر)
+                          </span>
+                        )}
                         {r.suggestionNote && (
                           <div className="text-[10px] text-slate-500 dark:text-zinc-400">
                             {r.suggestionNote}
@@ -1015,6 +1206,19 @@ export function MajorRidesReconciliationDashboard() {
                       </td>
                       <td className="p-2.5 font-mono tabular-nums font-bold text-slate-900 dark:text-white">
                         {fmtMoney(r.total)}
+                      </td>
+                      <td className="p-2">
+                        <select
+                          value={r.payType || 'كاش'}
+                          onChange={(e) => updateRowField(r.id, { payType: e.target.value })}
+                          className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold dark:border-zinc-700 dark:bg-zinc-950"
+                        >
+                          {PAY_TYPE_OPTIONS.map((ch) => (
+                            <option key={ch} value={ch}>
+                              {ch}
+                            </option>
+                          ))}
+                        </select>
                       </td>
                     </tr>
                   ))}

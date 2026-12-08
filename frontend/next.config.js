@@ -9,6 +9,9 @@ module.exports = (phase) => {
     // وفي وضع الإنتاج (next build) يتم التصدير السكوني الكامل (output: 'export') للـ IIS
     ...(isDev
       ? {
+        experimental: {
+          proxyTimeout: 120000,
+        },
         async rewrites() {
           return [
             {
@@ -22,7 +25,7 @@ module.exports = (phase) => {
         output: 'export',
       }),
 
-    trailingSlash: true,
+    trailingSlash: !isDev,
     images: {
       unoptimized: true,
     },
