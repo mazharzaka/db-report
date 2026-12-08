@@ -68,13 +68,13 @@ export function SharingBlock1Table({
       const pShare = trunc2((netVal * col.partnerSharePct) / 100);
       const rawComp = companyShareOverrides[col.key];
       const hasCompOvr = rawComp !== undefined && rawComp.trim() !== '' && Number.isFinite(Number(rawComp));
-      const cShare = hasCompOvr ? trunc2(Number(rawComp)) : trunc2((netVal * col.dreamParkSharePct) / 100);
+      const cShare = hasCompOvr ? trunc2(Number(rawComp)) : 0;
 
       tax[col.key] = tVal;
       vat[col.key] = netVal;
       partnerShare[col.key] = pShare;
       companyShare[col.key] = cShare;
-      expencesAsContract[col.key] = pShare;
+      expencesAsContract[col.key] = trunc2(pShare - cShare);
     }
 
     return {
@@ -132,6 +132,7 @@ export function SharingBlock1Table({
         vals.push(r.values[col.key] || 0);
       }
       vals.push({ formula: `SUM(B${excelRowNum}:${lastActLetter}${excelRowNum})`, result: r.rowTotal });
+      void lastActLetter;
       const row = ws.addRow(vals);
       row.height = 22;
       row.eachCell((cell, colNumber) => {
@@ -165,13 +166,17 @@ export function SharingBlock1Table({
       fillHex?: string
     ) => {
       const vals: (string | number | { formula: string; result?: number })[] = [label];
+      let rowSum = 0;
       for (let i = 0; i < columns.length; i++) {
         const letter = ws.getColumn(2 + i).letter;
-        vals.push(buildFormula(i, letter));
+        const cellVal = buildFormula(i, letter);
+        rowSum += typeof cellVal === 'number' ? cellVal : cellVal.result ?? 0;
+        vals.push(cellVal);
       }
+      rowSum = trunc2(rowSum);
       const lastActLetter = ws.getColumn(1 + columns.length).letter;
       const curRowNum = ws.rowCount + 1;
-      vals.push({ formula: `SUM(B${curRowNum}:${lastActLetter}${curRowNum})` });
+      vals.push({ formula: `SUM(B${curRowNum}:${lastActLetter}${curRowNum})`, result: rowSum });
       const row = ws.addRow(vals);
       row.height = 24;
       row.eachCell((cell, colNumber) => {
@@ -196,7 +201,10 @@ export function SharingBlock1Table({
 
     addSummaryFormulaRow(
       'Total',
-      (_, letter) => ({ formula: `SUM(${letter}${startDataRow}:${letter}${endDataRow})` }),
+      (i, letter) => ({
+        formula: `SUM(${letter}${startDataRow}:${letter}${endDataRow})`,
+        result: computed.totals[columns[i].key] || 0,
+      }),
       'FFCCFBF1'
     );
     addSummaryFormulaRow(
@@ -207,7 +215,7 @@ export function SharingBlock1Table({
       })
     );
     addSummaryFormulaRow(
-      'Vat',
+      'Net After Tax',
       (i, letter) => ({
         formula: `${letter}${totalRowNum}-${letter}${taxRowNum}`,
         result: computed.vat[columns[i].key],
@@ -227,15 +235,15 @@ export function SharingBlock1Table({
     );
     addSummaryFormulaRow(
       'Company Share',
-      (i, letter) => ({
-        formula: `ROUND(${letter}${vatRowNum}*${columns[i].dreamParkSharePct}/100,2)`,
-        result: computed.companyShare[columns[i].key],
+      (i) => ({
+        formula: `${computed.companyShare[columns[i].key] || 0}`,
+        result: computed.companyShare[columns[i].key] || 0,
       })
     );
     addSummaryFormulaRow(
       'Expences As Contract',
       (i, letter) => ({
-        formula: `${letter}${partnerRowNum}`,
+        formula: `${letter}${partnerRowNum}-${letter}${companyRowNum}`,
         result: computed.expencesAsContract[columns[i].key],
       })
     );
@@ -356,7 +364,7 @@ export function SharingBlock1Table({
               </td>
             </tr>
             <tr>
-              <td className="p-2.5">Vat (Net)</td>
+              <td className="p-2.5">Net After Tax</td>
               {columns.map((col) => (
                 <td key={col.key} className="p-2.5 font-mono tabular-nums text-left" dir="ltr">
                   {fmtTruncMoney(computed.vat[col.key] || 0)}

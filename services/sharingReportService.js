@@ -57,6 +57,7 @@ async function loadSharingConfig() {
     const parsed = JSON.parse(raw);
     return {
       activities: Array.isArray(parsed.activities) ? parsed.activities : [],
+      block1Activities: parsed.block1Activities || {},
       secondarySections: parsed.secondarySections || {
         horrorCastle: { title: "قلعة الرعب", status: "placeholder", notes: "", items: [] },
         contracts: [],
@@ -115,16 +116,57 @@ const BLOCK1_ACTIVITIES = [
   { key: "funny_slides", label: "Funny Slides", sectorType: 2, branchCode: "115", partnerSharePct: 50, dreamParkSharePct: 50, taxRate: 14, source: "sql" },
   { key: "mohmmod", label: "Mohmmod", sectorType: 6, branchCode: "mask", partnerSharePct: 50, dreamParkSharePct: 50, taxRate: 14, source: "sql" },
   { key: "horrors_citadel", label: "7D - Horrors Citadel", sectorType: 2, branchCode: "4", partnerSharePct: 60, dreamParkSharePct: 40, taxRate: 14, source: "sql" },
-  { key: "dream_zoo", label: "DREAM ZOO", sectorType: null, branchCode: null, partnerSharePct: 50, dreamParkSharePct: 50, taxRate: 14, source: "manual" },
-  { key: "i_dream", label: "I DREAM", sectorType: null, branchCode: null, partnerSharePct: 50, dreamParkSharePct: 50, taxRate: 14, source: "manual" },
+  { key: "dream_zoo", label: "DREAM ZOO", sectorType: null, branchCode: "117", partnerSharePct: 60, dreamParkSharePct: 40, taxRate: 0, source: "sql" },
+  { key: "i_dream", label: "I DREAM", sectorType: null, branchCode: null, partnerSharePct: 0, dreamParkSharePct: 100, taxRate: 0, source: "manual" },
   { key: "lazer_zoon", label: "Lazer Zoon", sectorType: 2, branchCode: "14", partnerSharePct: 50, dreamParkSharePct: 50, taxRate: 14, source: "sql" },
   { key: "horse", label: "Horse", sectorType: 2, branchCode: "113", partnerSharePct: 40, dreamParkSharePct: 60, taxRate: 14, source: "sql" },
 ];
 
+const ZOO_ITEM_CODES = ["154", "165", "292", "205"];
+
+function round2(n) {
+  const x = Number(n) || 0;
+  return Math.round((x + Math.sign(x) * 1e-9) * 100) / 100;
+}
+
+async function fetchZooDaily(startDate, endDate) {
+  try {
+    const pool = await getPool();
+    const req = createRequest(pool, 30000);
+    req.input("startDate", sql.Date, startDate);
+    req.input("endDateNextDay", sql.Date, new Date(new Date(`${endDate}T00:00:00Z`).getTime() + 86400000).toISOString().slice(0, 10));
+    const res = await req.query(`
+      SELECT
+        CONVERT(VARCHAR(10), CAST(p.[Doc_Date] AS DATE), 23) AS [period],
+        CAST(SUM(ROUND(p.[Item_Price] * (1.0 + (ISNULL(NULLIF(p.[item_Sels_Tax_P], 0), 14.0) / 100.0)), 2) * ISNULL(p.[Item_Qunt], 0)) AS DECIMAL(18, 6)) AS [total],
+        CAST(SUM(ISNULL(p.[Item_Qunt], 0)) AS DECIMAL(18, 2)) AS [cover]
+      FROM [dbo].[Pos_item_post] p WITH (NOLOCK)
+      WHERE ISNULL(p.[Void_item], 0) = 0
+        AND p.[Doc_Date] >= @startDate AND p.[Doc_Date] < @endDateNextDay
+        AND CAST(p.[Branch_Code] AS INT) = 117
+        AND CAST(p.[item_Code] AS VARCHAR(50)) IN (${ZOO_ITEM_CODES.map((c) => `'${c}'`).join(",")})
+      GROUP BY CAST(p.[Doc_Date] AS DATE);
+    `);
+    return res.recordset || [];
+  } catch (err) {
+    console.warn("[SharingReportService] Zoo query failed:", err.message);
+    return [];
+  }
+}
+
 async function buildBlock1Data(startDate, endDate) {
-  const [sec2Daily, sec6Daily] = await Promise.all([
+  const cfg = await loadSharingConfig();
+  for (const act of BLOCK1_ACTIVITIES) {
+    const o = cfg.block1Activities?.[act.key];
+    if (!o) continue;
+    if (Number.isFinite(Number(o.partnerSharePct))) act.partnerSharePct = Number(o.partnerSharePct);
+    if (Number.isFinite(Number(o.dreamParkSharePct))) act.dreamParkSharePct = Number(o.dreamParkSharePct);
+    if (Number.isFinite(Number(o.taxRate))) act.taxRate = Number(o.taxRate);
+  }
+  const [sec2Daily, sec6Daily, zooRows] = await Promise.all([
     fetchItemLevelReportData({ startDate, endDate, granularity: "day", sectorType: 2 }).catch(() => ({ records: [] })),
     fetchItemLevelReportData({ startDate, endDate, granularity: "day", sectorType: 6 }).catch(() => ({ records: [] })),
+    fetchZooDaily(startDate, endDate),
   ]);
 
   const dateMap = new Map();
@@ -147,8 +189,8 @@ async function buildBlock1Data(startDate, endDate) {
     const act = BLOCK1_ACTIVITIES.find((a) => a.sectorType === 2 && a.branchCode === String(rec.branchCode));
     if (!act) continue;
     const bucket = ensureDate(d);
-    const val = trunc2FromScaled6(toScaled6(rec.total || 0));
-    bucket.values[act.key] = trunc2FromScaled6(toScaled6(bucket.values[act.key]) + toScaled6(val));
+    const val = round2(rec.total || 0);
+    bucket.values[act.key] = round2(bucket.values[act.key] + val);
     bucket.covers[act.key] += Number(rec.cover) || 0;
   }
 
@@ -158,9 +200,17 @@ async function buildBlock1Data(startDate, endDate) {
     const act = BLOCK1_ACTIVITIES.find((a) => a.sectorType === 6 && a.branchCode === String(rec.branchCode));
     if (!act) continue;
     const bucket = ensureDate(d);
-    const val = trunc2FromScaled6(toScaled6(rec.total || 0));
-    bucket.values[act.key] = trunc2FromScaled6(toScaled6(bucket.values[act.key]) + toScaled6(val));
+    const val = round2(rec.total || 0);
+    bucket.values[act.key] = round2(bucket.values[act.key] + val);
     bucket.covers[act.key] += Number(rec.cover) || 0;
+  }
+
+  for (const rec of zooRows) {
+    const d = String(rec.period || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
+    const bucket = ensureDate(d);
+    bucket.values.dream_zoo = round2(bucket.values.dream_zoo + round2(rec.total || 0));
+    bucket.covers.dream_zoo += Number(rec.cover) || 0;
   }
 
   const dailyRows = [...dateMap.values()]
@@ -191,7 +241,7 @@ async function buildBlock1Data(startDate, endDate) {
     const taxScaled = (sumScaled * toScaled6(act.taxRate)) / toScaled6(100 + act.taxRate);
     const netScaled = sumScaled - taxScaled;
     const partnerScaled = pctOfScaled6(netScaled, act.partnerSharePct);
-    const companyScaled = pctOfScaled6(netScaled, act.dreamParkSharePct);
+    const companyScaled = 0n; // خصم شهري يدوي اختياري — الافتراضي 0
 
     totals[act.key] = trunc2FromScaled6(sumScaled);
     tax[act.key] = trunc2FromScaled6(taxScaled);
@@ -199,7 +249,7 @@ async function buildBlock1Data(startDate, endDate) {
     partnerShare[act.key] = trunc2FromScaled6(partnerScaled);
     countOfTicket[act.key] = ticketCnt;
     companyShare[act.key] = trunc2FromScaled6(companyScaled);
-    expencesAsContract[act.key] = trunc2FromScaled6(partnerScaled);
+    expencesAsContract[act.key] = trunc2FromScaled6(partnerScaled - companyScaled);
   }
 
   return {
