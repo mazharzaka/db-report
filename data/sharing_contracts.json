@@ -84,7 +84,7 @@
     "block1Activities":  {
                              "funny_slides":  {
                                                   "partnerSharePct":  50,
-                                                  "taxRate":  14,
+                                                  "taxRate":  7.124,
                                                   "dreamParkSharePct":  50
                                               },
                              "mohmmod":  {
@@ -94,7 +94,7 @@
                                          },
                              "horrors_citadel":  {
                                                      "partnerSharePct":  50,
-                                                     "taxRate":  14,
+                                                     "taxRate":  14.424,
                                                      "dreamParkSharePct":  50
                                                  },
                              "dream_zoo":  {
@@ -109,12 +109,12 @@
                                          },
                              "lazer_zoon":  {
                                                 "partnerSharePct":  50,
-                                                "taxRate":  14,
+                                                "taxRate":  14.227,
                                                 "dreamParkSharePct":  50
                                             },
                              "horse":  {
                                            "partnerSharePct":  40,
-                                           "taxRate":  14,
+                                           "taxRate":  14.012,
                                            "dreamParkSharePct":  60
                                        }
                          }

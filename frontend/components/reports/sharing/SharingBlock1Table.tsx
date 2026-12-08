@@ -63,7 +63,11 @@ export function SharingBlock1Table({
       const tot = totals[col.key];
       const rawTax = taxOverrides[col.key];
       const hasTaxOvr = rawTax !== undefined && rawTax.trim() !== '' && Number.isFinite(Number(rawTax));
-      const tVal = hasTaxOvr ? trunc2(Number(rawTax)) : trunc2((tot * col.taxRate) / (100 + col.taxRate));
+      const tVal = hasTaxOvr
+        ? trunc2(Number(rawTax))
+        : col.taxRate
+          ? Math.round(tot * col.taxRate + Number.EPSILON) / 100
+          : 0;
       const netVal = trunc2(tot - tVal);
       const pShare = trunc2((netVal * col.partnerSharePct) / 100);
       const rawComp = companyShareOverrides[col.key];
@@ -209,10 +213,13 @@ export function SharingBlock1Table({
     );
     addSummaryFormulaRow(
       'Tax',
-      (i, letter) => ({
-        formula: `ROUND(${letter}${totalRowNum}*${columns[i].taxRate}/(100+${columns[i].taxRate}),2)`,
-        result: computed.tax[columns[i].key],
-      })
+      (i, letter) =>
+        columns[i].taxRate
+          ? {
+              formula: `ROUND(${letter}${totalRowNum}*${columns[i].taxRate}/100,2)`,
+              result: computed.tax[columns[i].key],
+            }
+          : 0
     );
     addSummaryFormulaRow(
       'Net After Tax',

@@ -113,16 +113,29 @@ async function fetchBranchGrossSalesMap(branchCodes, startDate, endDateNextDay) 
 }
 
 const BLOCK1_ACTIVITIES = [
-  { key: "funny_slides", label: "Funny Slides", sectorType: 2, branchCode: "115", partnerSharePct: 50, dreamParkSharePct: 50, taxRate: 14, source: "sql" },
-  { key: "mohmmod", label: "Mohmmod", sectorType: 6, branchCode: "mask", partnerSharePct: 50, dreamParkSharePct: 50, taxRate: 14, source: "sql" },
-  { key: "horrors_citadel", label: "7D - Horrors Citadel", sectorType: 2, branchCode: "4", partnerSharePct: 60, dreamParkSharePct: 40, taxRate: 14, source: "sql" },
+  { key: "funny_slides", label: "Funny Slides", sectorType: 2, branchCode: "115", partnerSharePct: 50, dreamParkSharePct: 50, taxRate: 7.124, source: "sql" },
+  { key: "mohmmod", label: "Mohmmod", sectorType: 6, branchCode: "mask", partnerSharePct: 40, dreamParkSharePct: 60, taxRate: 0, source: "sql" },
+  { key: "horrors_citadel", label: "7D - Horrors Citadel", sectorType: 2, branchCode: "4", partnerSharePct: 50, dreamParkSharePct: 50, taxRate: 14.424, source: "sql" },
   { key: "dream_zoo", label: "DREAM ZOO", sectorType: null, branchCode: "117", partnerSharePct: 60, dreamParkSharePct: 40, taxRate: 0, source: "sql" },
   { key: "i_dream", label: "I DREAM", sectorType: null, branchCode: null, partnerSharePct: 0, dreamParkSharePct: 100, taxRate: 0, source: "manual" },
-  { key: "lazer_zoon", label: "Lazer Zoon", sectorType: 2, branchCode: "14", partnerSharePct: 50, dreamParkSharePct: 50, taxRate: 14, source: "sql" },
-  { key: "horse", label: "Horse", sectorType: 2, branchCode: "113", partnerSharePct: 40, dreamParkSharePct: 60, taxRate: 14, source: "sql" },
+  { key: "lazer_zoon", label: "Lazer Zoon", sectorType: 2, branchCode: "14", partnerSharePct: 50, dreamParkSharePct: 50, taxRate: 14.227, source: "sql" },
+  { key: "horse", label: "Horse", sectorType: 2, branchCode: "113", partnerSharePct: 40, dreamParkSharePct: 60, taxRate: 14.012, source: "sql" },
 ];
 
 const ZOO_ITEM_CODES = ["154", "165", "292", "205"];
+
+const SETTLEMENT_ITEM_TO_ACTIVITY = new Map([
+  ["46", "funny_slides"],
+  ["8", "mohmmod"],
+  ["17", "horrors_citadel"],
+  ["41", "horrors_citadel"],
+  ["180", "horrors_citadel"],
+  ["45", "lazer_zoon"],
+  ["53", "lazer_zoon"],
+  ["44", "horse"],
+  ["563", "horse"],
+  ...ZOO_ITEM_CODES.map((code) => [code, "dream_zoo"]),
+]);
 
 function round2(n) {
   const x = Number(n) || 0;
@@ -154,6 +167,36 @@ async function fetchZooDaily(startDate, endDate) {
   }
 }
 
+async function fetchBlock1Settlements(startDate, endDate) {
+  try {
+    const pool = await getPool();
+    const req = createRequest(pool, 30000);
+    req.input("startDate", sql.Date, startDate);
+    req.input("endDate", sql.Date, endDate);
+    const res = await req.query(`
+      SELECT
+        CONVERT(VARCHAR(10), CAST(m.[Doc_Date] AS DATE), 23) AS [period],
+        CAST(d.[Item_Code] AS VARCHAR(50)) AS [itemCode],
+        SUM(ISNULL(d.[Item_Qunt], 0)) AS [cover],
+        CAST(SUM(ISNULL(d.[Item_Qunt], 0) * ISNULL(d.[Item_Price], 0)) AS DECIMAL(18, 6)) AS [total]
+      FROM [dbo].[receipts_Master] m WITH (NOLOCK)
+      INNER JOIN [dbo].[receipts_Details] d WITH (NOLOCK)
+        ON m.[Branch_Code] = d.[Branch_Code]
+        AND m.[Stor_Code] = d.[Stor_Code]
+        AND m.[Book_Code] = d.[Book_Code]
+        AND m.[Doc_NO] = d.[Doc_NO]
+      WHERE m.[Stor_Code] = 1001
+        AND m.[Book_Code] = 2
+        AND CAST(m.[Doc_Date] AS DATE) BETWEEN @startDate AND @endDate
+      GROUP BY CAST(m.[Doc_Date] AS DATE), CAST(d.[Item_Code] AS VARCHAR(50));
+    `);
+    return res.recordset || [];
+  } catch (err) {
+    console.warn("[SharingReportService] Settlements query failed:", err.message);
+    return [];
+  }
+}
+
 async function buildBlock1Data(startDate, endDate) {
   const cfg = await loadSharingConfig();
   for (const act of BLOCK1_ACTIVITIES) {
@@ -163,10 +206,11 @@ async function buildBlock1Data(startDate, endDate) {
     if (Number.isFinite(Number(o.dreamParkSharePct))) act.dreamParkSharePct = Number(o.dreamParkSharePct);
     if (Number.isFinite(Number(o.taxRate))) act.taxRate = Number(o.taxRate);
   }
-  const [sec2Daily, sec6Daily, zooRows] = await Promise.all([
+  const [sec2Daily, sec6Daily, zooRows, settlementRows] = await Promise.all([
     fetchItemLevelReportData({ startDate, endDate, granularity: "day", sectorType: 2 }).catch(() => ({ records: [] })),
     fetchItemLevelReportData({ startDate, endDate, granularity: "day", sectorType: 6 }).catch(() => ({ records: [] })),
     fetchZooDaily(startDate, endDate),
+    fetchBlock1Settlements(startDate, endDate),
   ]);
 
   const dateMap = new Map();
@@ -213,6 +257,25 @@ async function buildBlock1Data(startDate, endDate) {
     bucket.covers.dream_zoo += Number(rec.cover) || 0;
   }
 
+  // sec2Daily و sec6Daily يتضمنان بالفعل تسويات receipts_Details؛ ندمج تسويات dream_zoo فقط ونسجل ملخص التسويات للشفافية
+  const settlementsSummary = {};
+  for (const act of BLOCK1_ACTIVITIES) {
+    settlementsSummary[act.key] = 0;
+  }
+  for (const rec of settlementRows) {
+    const actKey = SETTLEMENT_ITEM_TO_ACTIVITY.get(String(rec.itemCode || "").trim());
+    if (!actKey) continue;
+    const val = round2(rec.total || 0);
+    settlementsSummary[actKey] = round2((settlementsSummary[actKey] || 0) + val);
+    if (actKey === "dream_zoo") {
+      const d = String(rec.period || "").slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
+      const bucket = ensureDate(d);
+      bucket.values.dream_zoo = round2(bucket.values.dream_zoo + val);
+      bucket.covers.dream_zoo += Number(rec.cover) || 0;
+    }
+  }
+
   const dailyRows = [...dateMap.values()]
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((r) => {
@@ -238,7 +301,7 @@ async function buildBlock1Data(startDate, endDate) {
       sumScaled += toScaled6(r.values[act.key] || 0);
       ticketCnt += r.covers[act.key] || 0;
     }
-    const taxScaled = (sumScaled * toScaled6(act.taxRate)) / toScaled6(100 + act.taxRate);
+    const taxScaled = pctOfScaled6(sumScaled, act.taxRate);
     const netScaled = sumScaled - taxScaled;
     const partnerScaled = pctOfScaled6(netScaled, act.partnerSharePct);
     const companyScaled = 0n; // خصم شهري يدوي اختياري — الافتراضي 0
@@ -263,6 +326,7 @@ async function buildBlock1Data(startDate, endDate) {
       countOfTicket,
       companyShare,
       expencesAsContract,
+      settlements: settlementsSummary,
     },
   };
 }
