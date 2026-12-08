@@ -68,6 +68,38 @@ export interface SharingSecondarySectionsData {
   terms: SharingTermItem[];
 }
 
+export interface SharingBlock1Column {
+  key: string;
+  label: string;
+  sectorType: number | null;
+  branchCode: string | null;
+  partnerSharePct: number;
+  dreamParkSharePct: number;
+  taxRate: number;
+  source: 'sql' | 'manual';
+}
+
+export interface SharingBlock1DailyRow {
+  date: string;
+  values: Record<string, number>;
+  covers: Record<string, number>;
+  rowTotal: number;
+}
+
+export interface SharingBlock1Data {
+  columns: SharingBlock1Column[];
+  dailyRows: SharingBlock1DailyRow[];
+  summary: {
+    totals: Record<string, number>;
+    tax: Record<string, number>;
+    vat: Record<string, number>;
+    partnerShare: Record<string, number>;
+    countOfTicket: Record<string, number>;
+    companyShare: Record<string, number>;
+    expencesAsContract: Record<string, number>;
+  };
+}
+
 export interface SharingReportResponse {
   success: boolean;
   meta: {
@@ -81,5 +113,6 @@ export interface SharingReportResponse {
   };
   summary: SharingSummary;
   records: SharingActivityRecord[];
+  block1?: SharingBlock1Data;
   secondarySections: SharingSecondarySectionsData;
 }

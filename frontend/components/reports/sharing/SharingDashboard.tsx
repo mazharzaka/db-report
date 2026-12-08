@@ -14,6 +14,7 @@ import { ThemeToggle } from '@/components/dashboard/ThemeToggle';
 import { FinancialDatePicker } from '@/components/ui/FinancialDatePicker';
 import type { SharingReportResponse } from '@/types/sharing';
 import { SharingSalesTable, fmtTruncMoney } from './SharingSalesTable';
+import { SharingBlock1Table } from './SharingBlock1Table';
 import { SharingSecondarySections } from './SharingSecondarySections';
 
 function getTodayYmd(): string {
@@ -220,6 +221,14 @@ export function SharingDashboard() {
             </div>
           </div>
         </section>
+
+        {/* Block 1 (A:J): Daily & Monthly Summary Table + Standalone Excel Export */}
+        <SharingBlock1Table
+          block1={data.block1}
+          startDate={startDate}
+          endDate={endDate}
+          loading={loading}
+        />
 
         {/* Primary Centerpiece: Main Sales & Sharing Table */}
         <SharingSalesTable
