@@ -15,7 +15,10 @@ interface SharingBlock1TableProps {
   loading?: boolean;
 }
 
-const trunc2 = (n: number) => Math.trunc((Number(n) || 0) * 100) / 100;
+const round2 = (n: number) => {
+  const x = Number(n) || 0;
+  return Math.round((x + Number.EPSILON) * 100) / 100;
+};
 
 export function SharingBlock1Table({
   block1,
@@ -27,13 +30,14 @@ export function SharingBlock1Table({
   const [taxOverrides, setTaxOverrides] = useState<Record<string, string>>({});
   const [companyShareOverrides, setCompanyShareOverrides] = useState<Record<string, string>>({});
 
-  const columns = block1?.columns || [];
+  const columns = (block1?.columns || []).filter((c) => c.key !== 'i_dream');
   const dailyRows = block1?.dailyRows || [];
 
   const computed = useMemo(() => {
     const totals: Record<string, number> = {};
     const tax: Record<string, number> = {};
     const vat: Record<string, number> = {};
+    const net: Record<string, number> = {};
     const partnerShare: Record<string, number> = {};
     const countOfTicket: Record<string, number> = {};
     const companyShare: Record<string, number> = {};
@@ -51,10 +55,10 @@ export function SharingBlock1Table({
         const oKey = `${r.date}__${col.key}`;
         const raw = cellOverrides[oKey];
         const hasOvr = raw !== undefined && raw.trim() !== '' && Number.isFinite(Number(raw));
-        const v = hasOvr ? trunc2(Number(raw)) : trunc2(r.values[col.key] || 0);
+        const v = hasOvr ? round2(Number(raw)) : round2(r.values[col.key] || 0);
         vals[col.key] = v;
-        totals[col.key] = trunc2(totals[col.key] + v);
-        rowTotal = trunc2(rowTotal + v);
+        totals[col.key] = round2(totals[col.key] + v);
+        rowTotal = round2(rowTotal + v);
       }
       return { date: r.date, values: vals, rowTotal };
     });
@@ -64,21 +68,38 @@ export function SharingBlock1Table({
       const rawTax = taxOverrides[col.key];
       const hasTaxOvr = rawTax !== undefined && rawTax.trim() !== '' && Number.isFinite(Number(rawTax));
       const tVal = hasTaxOvr
-        ? trunc2(Number(rawTax))
+        ? round2(Number(rawTax))
         : col.taxRate
-          ? Math.round(tot * col.taxRate + Number.EPSILON) / 100
+          ? round2(tot * col.taxRate)
           : 0;
-      const netVal = trunc2(tot - tVal);
-      const pShare = trunc2((netVal * col.partnerSharePct) / 100);
+      const netVal = round2(tot - tVal);
+
+      let pShare = 0;
+      if (col.key === 'funny_slides') {
+        pShare = round2(tot * 0.5 - tVal);
+      } else if (col.key === 'mohmmod') {
+        pShare = round2(tot * 0.4 - tVal);
+      } else if (col.key === 'horrors_citadel' || col.key === 'lazer_zoon') {
+        pShare = round2((tot - tVal) * 0.5);
+      } else if (col.key === 'horse') {
+        pShare = round2((tot - tVal) * 0.4);
+      } else if (col.key === 'dream_zoo') {
+        pShare = round2(tot * 0.6);
+      } else {
+        pShare = round2((netVal * col.partnerSharePct) / 100);
+      }
+
+      const vatVal = col.key === 'dream_zoo' ? round2((pShare * 14) / 114) : 0;
       const rawComp = companyShareOverrides[col.key];
       const hasCompOvr = rawComp !== undefined && rawComp.trim() !== '' && Number.isFinite(Number(rawComp));
-      const cShare = hasCompOvr ? trunc2(Number(rawComp)) : 0;
+      const cShare = hasCompOvr ? round2(Number(rawComp)) : 0;
 
       tax[col.key] = tVal;
-      vat[col.key] = netVal;
+      vat[col.key] = vatVal;
+      net[col.key] = netVal;
       partnerShare[col.key] = pShare;
       companyShare[col.key] = cShare;
-      expencesAsContract[col.key] = trunc2(pShare - cShare);
+      expencesAsContract[col.key] = round2(pShare - cShare);
     }
 
     return {
@@ -86,6 +107,7 @@ export function SharingBlock1Table({
       totals,
       tax,
       vat,
+      net,
       partnerShare,
       countOfTicket,
       companyShare,
@@ -160,9 +182,10 @@ export function SharingBlock1Table({
     const totalRowNum = endDataRow + 1;
     const taxRowNum = endDataRow + 2;
     const vatRowNum = endDataRow + 3;
-    const partnerRowNum = endDataRow + 4;
-    const ticketRowNum = endDataRow + 5;
-    const companyRowNum = endDataRow + 6;
+    const netRowNum = endDataRow + 4;
+    const partnerRowNum = endDataRow + 5;
+    const ticketRowNum = endDataRow + 6;
+    const companyRowNum = endDataRow + 7;
 
     const addSummaryFormulaRow = (
       label: string,
@@ -177,7 +200,7 @@ export function SharingBlock1Table({
         rowSum += typeof cellVal === 'number' ? cellVal : cellVal.result ?? 0;
         vals.push(cellVal);
       }
-      rowSum = trunc2(rowSum);
+      rowSum = round2(rowSum);
       const lastActLetter = ws.getColumn(1 + columns.length).letter;
       const curRowNum = ws.rowCount + 1;
       vals.push({ formula: `SUM(B${curRowNum}:${lastActLetter}${curRowNum})`, result: rowSum });
@@ -216,24 +239,49 @@ export function SharingBlock1Table({
       (i, letter) =>
         columns[i].taxRate
           ? {
-              formula: `ROUND(${letter}${totalRowNum}*${columns[i].taxRate}/100,2)`,
-              result: computed.tax[columns[i].key],
-            }
+            formula: `ROUND(${letter}${totalRowNum}*${columns[i].taxRate},2)`,
+            result: computed.tax[columns[i].key],
+          }
+          : 0
+    );
+    addSummaryFormulaRow(
+      'Vat',
+      (i, letter) =>
+        columns[i].key === 'dream_zoo'
+          ? {
+            formula: `ROUND(${letter}${partnerRowNum}*14/114,2)`,
+            result: computed.vat[columns[i].key],
+          }
           : 0
     );
     addSummaryFormulaRow(
       'Net After Tax',
       (i, letter) => ({
         formula: `${letter}${totalRowNum}-${letter}${taxRowNum}`,
-        result: computed.vat[columns[i].key],
+        result: computed.net[columns[i].key],
       })
     );
     addSummaryFormulaRow(
       'Partner Share %60+%50+%40',
-      (i, letter) => ({
-        formula: `ROUND(${letter}${vatRowNum}*${columns[i].partnerSharePct}/100,2)`,
-        result: computed.partnerShare[columns[i].key],
-      }),
+      (i, letter) => {
+        const key = columns[i].key;
+        let formula = `ROUND((${letter}${totalRowNum}-${letter}${taxRowNum})*${columns[i].partnerSharePct}/100,2)`;
+        if (key === 'funny_slides') {
+          formula = `ROUND(${letter}${totalRowNum}*0.5-${letter}${taxRowNum},2)`;
+        } else if (key === 'mohmmod') {
+          formula = `ROUND(${letter}${totalRowNum}*0.4-${letter}${taxRowNum},2)`;
+        } else if (key === 'horrors_citadel' || key === 'lazer_zoon') {
+          formula = `ROUND((${letter}${totalRowNum}-${letter}${taxRowNum})*0.5,2)`;
+        } else if (key === 'horse') {
+          formula = `ROUND((${letter}${totalRowNum}-${letter}${taxRowNum})*0.4,2)`;
+        } else if (key === 'dream_zoo') {
+          formula = `ROUND(${letter}${totalRowNum}*0.6,2)`;
+        }
+        return {
+          formula,
+          result: computed.partnerShare[key],
+        };
+      },
       'FFFEF3C7'
     );
     addSummaryFormulaRow(
@@ -242,10 +290,7 @@ export function SharingBlock1Table({
     );
     addSummaryFormulaRow(
       'Company Share',
-      (i) => ({
-        formula: `${computed.companyShare[columns[i].key] || 0}`,
-        result: computed.companyShare[columns[i].key] || 0,
-      })
+      (i) => computed.companyShare[columns[i].key] || 0
     );
     addSummaryFormulaRow(
       'Expences As Contract',
@@ -254,6 +299,8 @@ export function SharingBlock1Table({
         result: computed.expencesAsContract[columns[i].key],
       })
     );
+    void vatRowNum;
+    void netRowNum;
 
     ws.columns = headers.map((_, i) => ({ width: i === 0 ? 15 : 18 }));
 
@@ -347,7 +394,7 @@ export function SharingBlock1Table({
               </td>
             </tr>
             <tr>
-              <td className="p-2">Tax (تعديل يدوي)</td>
+              <td className="p-2">Tax</td>
               {columns.map((col) => (
                 <td key={col.key} className="p-1.5 text-center">
                   <input
@@ -371,7 +418,7 @@ export function SharingBlock1Table({
               </td>
             </tr>
             <tr>
-              <td className="p-2.5">Net After Tax</td>
+              <td className="p-2.5">Vat</td>
               {columns.map((col) => (
                 <td key={col.key} className="p-2.5 font-mono tabular-nums text-left" dir="ltr">
                   {fmtTruncMoney(computed.vat[col.key] || 0)}
@@ -379,6 +426,17 @@ export function SharingBlock1Table({
               ))}
               <td className="p-2.5 font-mono tabular-nums text-left" dir="ltr">
                 {fmtTruncMoney(Object.values(computed.vat).reduce((a, b) => a + b, 0))}
+              </td>
+            </tr>
+            <tr>
+              <td className="p-2.5">Net After Tax</td>
+              {columns.map((col) => (
+                <td key={col.key} className="p-2.5 font-mono tabular-nums text-left" dir="ltr">
+                  {fmtTruncMoney(computed.net[col.key] || 0)}
+                </td>
+              ))}
+              <td className="p-2.5 font-mono tabular-nums text-left" dir="ltr">
+                {fmtTruncMoney(Object.values(computed.net).reduce((a, b) => a + b, 0))}
               </td>
             </tr>
             <tr className="bg-amber-50/70 dark:bg-amber-950/20">
@@ -404,7 +462,7 @@ export function SharingBlock1Table({
               </td>
             </tr>
             <tr>
-              <td className="p-2">Company Share (تعديل يدوي)</td>
+              <td className="p-2">Company Share </td>
               {columns.map((col) => (
                 <td key={col.key} className="p-1.5 text-center">
                   <input

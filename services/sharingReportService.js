@@ -113,13 +113,12 @@ async function fetchBranchGrossSalesMap(branchCodes, startDate, endDateNextDay) 
 }
 
 const BLOCK1_ACTIVITIES = [
-  { key: "funny_slides", label: "Funny Slides", sectorType: 2, branchCode: "115", partnerSharePct: 50, dreamParkSharePct: 50, taxRate: 7.124, source: "sql" },
+  { key: "funny_slides", label: "Funny Slides", sectorType: 2, branchCode: "115", partnerSharePct: 50, dreamParkSharePct: 50, taxRate: 0.0712427219, source: "sql" },
   { key: "mohmmod", label: "Mohmmod", sectorType: 6, branchCode: "mask", partnerSharePct: 40, dreamParkSharePct: 60, taxRate: 0, source: "sql" },
-  { key: "horrors_citadel", label: "7D - Horrors Citadel", sectorType: 2, branchCode: "4", partnerSharePct: 50, dreamParkSharePct: 50, taxRate: 14.424, source: "sql" },
+  { key: "horrors_citadel", label: "7D - Horrors Citadel", sectorType: 2, branchCode: "4", partnerSharePct: 50, dreamParkSharePct: 50, taxRate: 0.1442388566, source: "sql" },
   { key: "dream_zoo", label: "DREAM ZOO", sectorType: null, branchCode: "117", partnerSharePct: 60, dreamParkSharePct: 40, taxRate: 0, source: "sql" },
-  { key: "i_dream", label: "I DREAM", sectorType: null, branchCode: null, partnerSharePct: 0, dreamParkSharePct: 100, taxRate: 0, source: "manual" },
-  { key: "lazer_zoon", label: "Lazer Zoon", sectorType: 2, branchCode: "14", partnerSharePct: 50, dreamParkSharePct: 50, taxRate: 14.227, source: "sql" },
-  { key: "horse", label: "Horse", sectorType: 2, branchCode: "113", partnerSharePct: 40, dreamParkSharePct: 60, taxRate: 14.012, source: "sql" },
+  { key: "lazer_zoon", label: "Lazer Zoon", sectorType: 2, branchCode: "14", partnerSharePct: 50, dreamParkSharePct: 50, taxRate: 0.1422737317, source: "sql" },
+  { key: "horse", label: "Horse", sectorType: 2, branchCode: "113", partnerSharePct: 40, dreamParkSharePct: 60, taxRate: 0.1401193380, source: "sql" },
 ];
 
 const ZOO_ITEM_CODES = ["154", "165", "292", "205"];
@@ -289,6 +288,7 @@ async function buildBlock1Data(startDate, endDate) {
   const totals = {};
   const tax = {};
   const vat = {};
+  const net = {};
   const partnerShare = {};
   const countOfTicket = {};
   const companyShare = {};
@@ -301,18 +301,36 @@ async function buildBlock1Data(startDate, endDate) {
       sumScaled += toScaled6(r.values[act.key] || 0);
       ticketCnt += r.covers[act.key] || 0;
     }
-    const taxScaled = pctOfScaled6(sumScaled, act.taxRate);
-    const netScaled = sumScaled - taxScaled;
-    const partnerScaled = pctOfScaled6(netScaled, act.partnerSharePct);
-    const companyScaled = 0n; // خصم شهري يدوي اختياري — الافتراضي 0
+    const tot = round2(Number(sumScaled) / 1_000_000);
+    const taxVal = act.taxRate ? round2(tot * act.taxRate) : 0;
+    const netVal = round2(tot - taxVal);
 
-    totals[act.key] = trunc2FromScaled6(sumScaled);
-    tax[act.key] = trunc2FromScaled6(taxScaled);
-    vat[act.key] = trunc2FromScaled6(netScaled);
-    partnerShare[act.key] = trunc2FromScaled6(partnerScaled);
+    let pShare = 0;
+    if (act.key === "funny_slides") {
+      pShare = round2(tot * 0.5 - taxVal);
+    } else if (act.key === "mohmmod") {
+      pShare = round2(tot * 0.4 - taxVal);
+    } else if (act.key === "horrors_citadel" || act.key === "lazer_zoon") {
+      pShare = round2((tot - taxVal) * 0.5);
+    } else if (act.key === "horse") {
+      pShare = round2((tot - taxVal) * 0.4);
+    } else if (act.key === "dream_zoo") {
+      pShare = round2(tot * 0.6);
+    } else {
+      pShare = round2((netVal * act.partnerSharePct) / 100);
+    }
+
+    const vatVal = act.key === "dream_zoo" ? round2((pShare * 14) / 114) : 0;
+    const cShare = 0; // خصم شهري يدوي اختياري — الافتراضي 0
+
+    totals[act.key] = tot;
+    tax[act.key] = taxVal;
+    vat[act.key] = vatVal;
+    net[act.key] = netVal;
+    partnerShare[act.key] = pShare;
     countOfTicket[act.key] = ticketCnt;
-    companyShare[act.key] = trunc2FromScaled6(companyScaled);
-    expencesAsContract[act.key] = trunc2FromScaled6(partnerScaled - companyScaled);
+    companyShare[act.key] = cShare;
+    expencesAsContract[act.key] = round2(pShare - cShare);
   }
 
   return {
@@ -322,6 +340,7 @@ async function buildBlock1Data(startDate, endDate) {
       totals,
       tax,
       vat,
+      net,
       partnerShare,
       countOfTicket,
       companyShare,

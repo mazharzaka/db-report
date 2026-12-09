@@ -84,7 +84,7 @@
     "block1Activities":  {
                              "funny_slides":  {
                                                   "partnerSharePct":  50,
-                                                  "taxRate":  7.124,
+                                                  "taxRate":  0.0712427219,
                                                   "dreamParkSharePct":  50
                                               },
                              "mohmmod":  {
@@ -94,7 +94,7 @@
                                          },
                              "horrors_citadel":  {
                                                      "partnerSharePct":  50,
-                                                     "taxRate":  14.424,
+                                                     "taxRate":  0.1442388566,
                                                      "dreamParkSharePct":  50
                                                  },
                              "dream_zoo":  {
@@ -102,19 +102,14 @@
                                                "taxRate":  0,
                                                "dreamParkSharePct":  40
                                            },
-                             "i_dream":  {
-                                             "partnerSharePct":  0,
-                                             "taxRate":  0,
-                                             "dreamParkSharePct":  100
-                                         },
                              "lazer_zoon":  {
                                                 "partnerSharePct":  50,
-                                                "taxRate":  14.227,
+                                                "taxRate":  0.1422737317,
                                                 "dreamParkSharePct":  50
                                             },
                              "horse":  {
                                            "partnerSharePct":  40,
-                                           "taxRate":  14.012,
+                                           "taxRate":  0.1401193380,
                                            "dreamParkSharePct":  60
                                        }
                          }
