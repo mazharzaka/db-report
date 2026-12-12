@@ -6,16 +6,15 @@ import {
   RefreshCw,
   AlertCircle,
   Wallet,
-  Percent,
+  Scale,
   Building2,
-  Receipt,
+  ChevronLeft,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/dashboard/ThemeToggle';
 import { FinancialDatePicker } from '@/components/ui/FinancialDatePicker';
 import type { SharingReportResponse } from '@/types/sharing';
-import { SharingSalesTable, fmtTruncMoney } from './SharingSalesTable';
+import { fmtTruncMoney } from './SharingSalesTable';
 import { SharingBlock1Table } from './SharingBlock1Table';
-import { SharingSecondarySections } from './SharingSecondarySections';
 
 function getTodayYmd(): string {
   const now = new Date();
@@ -25,10 +24,11 @@ function getTodayYmd(): string {
   return `${y}-${m}-${d}`;
 }
 
-function getYesterdayYmd(): string {
-  const d = new Date();
-  d.setDate(d.getDate() - 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function getMonthStartYmd(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}-01`;
 }
 
 const EMPTY_DATA: SharingReportResponse = {
@@ -57,7 +57,7 @@ const EMPTY_DATA: SharingReportResponse = {
 };
 
 export function SharingDashboard() {
-  const [startDate, setStartDate] = useState<string>(getYesterdayYmd);
+  const [startDate, setStartDate] = useState<string>(getMonthStartYmd);
   const [endDate, setEndDate] = useState<string>(getTodayYmd);
   const [data, setData] = useState<SharingReportResponse>(EMPTY_DATA);
   const [loading, setLoading] = useState<boolean>(true);
@@ -96,150 +96,269 @@ export function SharingDashboard() {
   const { summary } = data;
 
   return (
-    <div className="min-h-screen bg-slate-50/70 pb-12 dark:bg-[#09090b]" dir="rtl">
-      {/* Top Teal Accent Header */}
-      <header className="sticky top-0 z-30 border-b border-teal-200/70 bg-white/90 backdrop-blur-md dark:border-teal-900/40 dark:bg-[#0c0c0e]/90">
-        <div className="mx-auto flex max-w-[1600px] flex-col gap-4 px-4 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-center gap-3.5">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#0d9488] text-white shadow-lg shadow-teal-500/30">
-              <Handshake className="h-6 w-6" />
-            </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-lg font-black tracking-tight text-slate-900 dark:text-white sm:text-xl">
-                  شيرنج / Accruals — الأنشطة المشتركة
-                </h1>
-                <span className="rounded-md bg-teal-100 px-2 py-0.5 font-mono text-[11px] font-bold text-teal-800 dark:bg-teal-950/60 dark:text-teal-300">
-                  Sharing
-                </span>
-              </div>
-              <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
-                متابعة المبيعات، الضريبة، الخصومات الثابتة، وصافي حصة الشركاء ودريم بارك (معزول عن القطاعات 1-6)
-              </p>
-            </div>
-          </div>
+    <div
+      className="relative min-h-screen bg-slate-50 text-slate-900 selection:bg-sky-500/20 selection:text-sky-700 dark:bg-[#09090b] dark:text-white dark:selection:bg-sky-400/20 dark:selection:text-sky-300"
+      dir="rtl"
+    >
+      {/* Institutional Dream Park Background Watermark */}
+      <div className="pointer-events-none fixed inset-0 z-0 flex items-center justify-center overflow-hidden opacity-[0.03] select-none print:opacity-[0.05] dark:opacity-[0.035]">
+        <img
+          src="/dreampark-logo.png"
+          alt=""
+          className="w-[740px] max-w-[85vw] object-contain filter grayscale contrast-150"
+        />
+      </div>
 
-          {/* Controls */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            <FinancialDatePicker
-              startDate={startDate}
-              endDate={endDate}
-              onChange={(s, e) => {
-                setStartDate(s);
-                setEndDate(e);
-              }}
-            />
-            <button
-              type="button"
-              onClick={() => fetchReport(startDate, endDate, true)}
-              disabled={loading}
-              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0d9488] px-4 text-xs font-bold text-white shadow-sm transition hover:bg-teal-700 disabled:opacity-60"
+      <div className="relative z-10 mx-auto max-w-[1680px] space-y-6 p-4 sm:p-6 lg:p-8">
+        {/* ---------- Header ---------- */}
+        <header className="space-y-4">
+          <div className="flex items-center justify-between">
+            <nav
+              className="flex items-center gap-1.5 text-sm text-slate-500 dark:text-zinc-400"
+              aria-label="breadcrumb"
             >
-              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-              <span>تحديث البيانات</span>
-            </button>
-            <ThemeToggle />
-          </div>
-        </div>
-      </header>
+              <span className="font-medium text-slate-700 dark:text-zinc-300">
+                منظومة العمليات والتحليلات
+              </span>
+              <ChevronLeft className="h-3.5 w-3.5" />
+              <span className="font-bold text-sky-600 dark:text-sky-400">
+                الشيرنج 2026
+              </span>
+              <span className="rounded-full bg-sky-100 px-2 py-0.5 font-mono text-[11px] font-bold text-sky-700 dark:bg-sky-950/60 dark:text-sky-300">
+                Sharing
+              </span>
+            </nav>
 
-      <main className="mx-auto max-w-[1600px] space-y-6 px-4 pt-6 sm:px-6">
+            <div className="flex items-center gap-2 print:hidden">
+              <ThemeToggle />
+            </div>
+          </div>
+
+          {/* Top Hero Banner Panel (Sky / Baby Blue Identity) */}
+          <div className="relative overflow-hidden rounded-2xl border border-sky-200/80 bg-gradient-to-l from-sky-100/70 via-white to-sky-50/50 p-5 shadow-sm backdrop-blur-md transition-all duration-300 dark:border-sky-900/50 dark:from-sky-950/50 dark:via-zinc-900/80 dark:to-zinc-900/60 sm:p-6">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex items-center gap-3.5">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/90 p-1.5 shadow-sm ring-1 ring-sky-900/10 dark:bg-zinc-900/90 dark:ring-sky-400/20">
+                  <img
+                    src="/dreampark-logo.png"
+                    alt="Dream Park"
+                    className="h-full w-auto object-contain drop-shadow"
+                  />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-3xl">
+                      إيرادات ومبيعات الشيرنج
+                    </h1>
+                    <div className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-2.5 py-1 text-xs font-bold text-white shadow-2xs dark:bg-sky-500 dark:text-slate-950">
+                      <Handshake className="h-4 w-4" />
+                      <span>الأنشطة المشتركة</span>
+                      <span className="font-mono text-[10px] opacity-85">(Accruals)</span>
+                    </div>
+                  </div>
+                  <p className="mt-1 text-xs font-medium text-slate-600 dark:text-zinc-300 sm:text-sm">
+                    متابعة المبيعات اليومية، الضريبة، وصافي حصة الشركاء ودريم بارك
+                  </p>
+                </div>
+              </div>
+
+              {/* Date Filter & Refresh Controls */}
+              <div className="flex flex-wrap items-center gap-2 print:hidden">
+                <FinancialDatePicker
+                  startDate={startDate}
+                  endDate={endDate}
+                  onChange={(s, e) => {
+                    setStartDate(s);
+                    setEndDate(e);
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => fetchReport(startDate, endDate, true)}
+                  disabled={loading}
+                  title="تحديث البيانات"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-sky-600 px-4 text-xs font-bold text-white shadow-sm shadow-sky-500/20 transition hover:bg-sky-700 active:scale-95 disabled:opacity-50 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                  <span>تحديث</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        {/* ---------- Error Alert ---------- */}
         {error && (
-          <div className="flex items-center gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300">
-            <AlertCircle className="h-4 w-4 shrink-0" />
+          <div
+            role="alert"
+            className="flex items-center gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm font-medium text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
+          >
+            <AlertCircle className="h-5 w-5 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
-        {/* Core KPI Strip */}
-        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <div className="rounded-2xl border border-teal-200/80 bg-white p-4 shadow-sm dark:border-teal-900/40 dark:bg-zinc-900/80">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500 dark:text-zinc-400">
-                إجمالي مبيعات الأنشطة
-              </span>
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-50 text-teal-700 dark:bg-teal-950/50 dark:text-teal-300">
-                <Receipt className="h-4 w-4" />
+        {/* ---------- Section 1: 4 Core KPI Summary Cards ---------- */}
+        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 break-inside-avoid">
+          {/* Card 1: إجمالي المبيعات */}
+          <div className="flex flex-col justify-between rounded-xl border border-t-2 border-sky-200/80 border-t-sky-500 bg-sky-50/40 p-5 shadow-sm ring-1 ring-sky-500/10 backdrop-blur-md transition hover:border-sky-300 dark:border-sky-900/50 dark:border-t-sky-400 dark:bg-sky-950/20 dark:ring-sky-400/10">
+            <div className="flex items-start justify-between">
+              <div>
+                <span className="text-sm font-bold text-slate-800 dark:text-zinc-100">
+                  إجمالي المبيعات
+                </span>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
+                  Gross Sales (شامل الضريبة)
+                </p>
+              </div>
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-500/15 text-sky-600 shadow-2xs dark:bg-sky-500/20 dark:text-sky-400">
+                <span className="text-sm font-black tracking-tight select-none" aria-hidden="true">
+                  ج.م
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-4 flex items-baseline justify-between gap-2">
+              <div
+                className="font-mono text-2xl font-extrabold tracking-tight tabular-nums text-zinc-900 dark:text-white sm:text-3xl"
+                dir="ltr"
+              >
+                {fmtTruncMoney(summary.totalGrossSales)}
+              </div>
+              <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-700 dark:bg-sky-900/50 dark:text-sky-300">
+                الإجمالي
               </span>
             </div>
-            <div
-              className="mt-2 font-mono tabular-nums text-xl font-black text-slate-900 dark:text-white"
-              dir="ltr"
-            >
-              {fmtTruncMoney(summary.totalGrossSales)}
+
+            <div className="mt-3 flex items-center justify-between border-t border-sky-100/80 pt-2.5 text-xs text-slate-500 dark:border-sky-900/40 dark:text-zinc-400">
+              <span>إجمالي الـ 6 أنشطة</span>
+              <span className="font-mono tabular-nums" dir="ltr">
+                {startDate} → {endDate}
+              </span>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-teal-200/80 bg-white p-4 shadow-sm dark:border-teal-900/40 dark:bg-zinc-900/80">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500 dark:text-zinc-400">
-                صافي المبيعات بعد الضريبة
-              </span>
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-50 text-teal-700 dark:bg-teal-950/50 dark:text-teal-300">
-                <Percent className="h-4 w-4" />
+          {/* Card 2: صافي المبيعات بعد الضريبة */}
+          <div className="flex flex-col justify-between rounded-xl border border-t-2 border-emerald-200/80 border-t-emerald-500 bg-emerald-50/50 p-5 shadow-sm ring-1 ring-emerald-500/10 backdrop-blur-md transition hover:border-emerald-300 dark:border-emerald-900/40 dark:border-t-emerald-400 dark:bg-emerald-950/20 dark:ring-emerald-400/10">
+            <div className="flex items-start justify-between">
+              <div>
+                <span className="text-sm font-bold text-slate-800 dark:text-zinc-100">
+                  صافي المبيعات بعد الضريبة
+                </span>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
+                  Net Sales (Total - Tax)
+                </p>
+              </div>
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 shadow-2xs dark:bg-emerald-500/20 dark:text-emerald-400">
+                <Scale className="h-5 w-5" />
+              </div>
+            </div>
+
+            <div className="mt-4 flex items-baseline justify-between gap-2">
+              <div
+                className="font-mono text-2xl font-extrabold tracking-tight tabular-nums text-zinc-900 dark:text-white sm:text-3xl"
+                dir="ltr"
+              >
+                {fmtTruncMoney(summary.totalNetSales)}
+              </div>
+              <span className="rounded-full bg-emerald-100/80 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
+                صافي
               </span>
             </div>
-            <div
-              className="mt-2 font-mono tabular-nums text-xl font-black text-slate-900 dark:text-white"
-              dir="ltr"
-            >
-              {fmtTruncMoney(summary.totalNetSales)}
+
+            <div className="mt-3 flex items-center justify-between border-t border-emerald-100/80 pt-2.5 text-xs text-slate-500 dark:border-emerald-900/30 dark:text-zinc-400">
+              <span>إجمالي الضريبة المخصومة</span>
+              <span className="font-mono tabular-nums" dir="ltr">
+                {fmtTruncMoney(summary.totalActivityTax)}
+              </span>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-teal-200/80 bg-white p-4 shadow-sm dark:border-teal-900/40 dark:bg-zinc-900/80">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500 dark:text-zinc-400">
-                إجمالي حصة الشركاء
-              </span>
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-50 text-teal-700 dark:bg-teal-950/50 dark:text-teal-300">
-                <Wallet className="h-4 w-4" />
+          {/* Card 3: حصة الشركاء */}
+          <div className="flex flex-col justify-between rounded-xl border border-t-2 border-amber-200/80 border-t-amber-500 bg-amber-50/50 p-5 shadow-sm ring-1 ring-amber-500/10 backdrop-blur-md transition hover:border-amber-300 dark:border-amber-900/40 dark:border-t-amber-400 dark:bg-amber-950/20 dark:ring-amber-400/10">
+            <div className="flex items-start justify-between">
+              <div>
+                <span className="text-sm font-bold text-slate-800 dark:text-zinc-100">
+                  حصة الشركاء
+                </span>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
+                  Total Partner Share
+                </p>
+              </div>
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-500/10 text-amber-600 shadow-2xs dark:bg-amber-500/20 dark:text-amber-400">
+                <Wallet className="h-5 w-5" />
+              </div>
+            </div>
+
+            <div className="mt-4 flex items-baseline justify-between gap-2">
+              <div
+                className="font-mono text-2xl font-extrabold tracking-tight tabular-nums text-zinc-900 dark:text-white sm:text-3xl"
+                dir="ltr"
+              >
+                {fmtTruncMoney(summary.totalPartnerShare)}
+              </div>
+              <span className="rounded-full bg-amber-100/80 px-2.5 py-0.5 text-xs font-semibold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+                الشركاء
               </span>
             </div>
-            <div
-              className="mt-2 font-mono tabular-nums text-xl font-black text-teal-700 dark:text-teal-400"
-              dir="ltr"
-            >
-              {fmtTruncMoney(summary.totalPartnerShare)}
+
+            <div className="mt-3 flex items-center justify-between border-t border-amber-100/80 pt-2.5 text-xs text-slate-500 dark:border-amber-900/30 dark:text-zinc-400">
+              <span>مستحقات الشركاء وفق العقود</span>
+              <span className="font-mono tabular-nums">
+                {summary.totalGrossSales > 0
+                  ? `${((summary.totalPartnerShare / summary.totalGrossSales) * 100).toFixed(1)}%`
+                  : '0.0%'}
+              </span>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-teal-300 bg-teal-600 p-4 text-white shadow-md shadow-teal-500/20 dark:border-teal-700 dark:bg-teal-700">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-teal-50">
-                صافي حصة دريم بارك
-              </span>
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/20 text-white">
-                <Building2 className="h-4 w-4" />
+          {/* Card 4: حصة دريم بارك */}
+          <div className="flex flex-col justify-between rounded-xl border border-t-2 border-sky-300/90 border-t-sky-600 bg-sky-100/60 p-5 shadow-sm ring-1 ring-sky-500/15 backdrop-blur-md transition hover:border-sky-400 dark:border-sky-800/70 dark:border-t-sky-400 dark:bg-sky-950/35 dark:ring-sky-400/15">
+            <div className="flex items-start justify-between">
+              <div>
+                <span className="text-sm font-bold text-slate-800 dark:text-zinc-100">
+                  حصة دريم بارك
+                </span>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
+                  Net Dream Park Share
+                </p>
+              </div>
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-600 text-white shadow-2xs dark:bg-sky-500 dark:text-slate-950">
+                <Building2 className="h-5 w-5" />
+              </div>
+            </div>
+
+            <div className="mt-4 flex items-baseline justify-between gap-2">
+              <div
+                className="font-mono text-2xl font-extrabold tracking-tight tabular-nums text-sky-950 dark:text-white sm:text-3xl"
+                dir="ltr"
+              >
+                {fmtTruncMoney(summary.totalDreamParkShare)}
+              </div>
+              <span className="rounded-full bg-sky-200/80 px-2.5 py-0.5 text-xs font-semibold text-sky-900 dark:bg-sky-900/60 dark:text-sky-200">
+                دريم بارك
               </span>
             </div>
-            <div
-              className="mt-2 font-mono tabular-nums text-xl font-black text-white"
-              dir="ltr"
-            >
-              {fmtTruncMoney(summary.totalDreamParkShare)}
+
+            <div className="mt-3 flex items-center justify-between border-t border-sky-200/70 pt-2.5 text-xs text-slate-600 dark:border-sky-900/50 dark:text-zinc-300">
+              <span>صافي عائد دريم بارك</span>
+              <span className="font-mono tabular-nums">
+                {summary.totalGrossSales > 0
+                  ? `${((summary.totalDreamParkShare / summary.totalGrossSales) * 100).toFixed(1)}%`
+                  : '0.0%'}
+              </span>
             </div>
           </div>
         </section>
 
-        {/* Block 1 (A:J): Daily & Monthly Summary Table + Standalone Excel Export */}
+        {/* ---------- Section 2: Main Daily Sharing Table ---------- */}
         <SharingBlock1Table
           block1={data.block1}
           startDate={startDate}
           endDate={endDate}
           loading={loading}
         />
-
-        {/* Primary Centerpiece: Main Sales & Sharing Table */}
-        <SharingSalesTable
-          records={data.records}
-          summary={data.summary}
-          loading={loading}
-        />
-
-        {/* Separate Secondary Sections: قلعة الرعب, العقود, الشروط */}
-        <SharingSecondarySections sections={data.secondarySections} />
-      </main>
+      </div>
     </div>
   );
 }
