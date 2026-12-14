@@ -15,6 +15,7 @@ import { FinancialDatePicker } from '@/components/ui/FinancialDatePicker';
 import type { SharingReportResponse } from '@/types/sharing';
 import { fmtTruncMoney } from './SharingSalesTable';
 import { SharingBlock1Table } from './SharingBlock1Table';
+import { ItemSalesGroupPanel } from '@/components/reports/ItemSalesGroupPanel';
 
 function getTodayYmd(): string {
   const now = new Date();
@@ -357,6 +358,13 @@ export function SharingDashboard() {
           startDate={startDate}
           endDate={endDate}
           loading={loading}
+        />
+
+        {/* ---------- Section 3: Item Sales Group ---------- */}
+        <ItemSalesGroupPanel
+          startDate={startDate}
+          endDate={endDate}
+          scope="sharing"
         />
       </div>
     </div>

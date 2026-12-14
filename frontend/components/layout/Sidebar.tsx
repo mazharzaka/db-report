@@ -19,6 +19,7 @@ import {
   Handshake,
 } from 'lucide-react';
 import { SECTORS_LIST, SectorConfig, SECTOR_ICONS } from '@/config/sectorsConfig';
+import { ZooEmblem } from '@/components/reports/zoo/ZooEmblem';
 
 const SECTOR_SIDEBAR_STYLES: Record<string, {
   activeContainer: string;
@@ -229,8 +230,8 @@ export function Sidebar() {
                     isCollapsed ? 'justify-center h-11 w-11 mx-auto' : 'gap-3 px-3 py-2.5 text-sm'
                   } ${
                     isSharingActive
-                      ? 'bg-[#0d9488] text-white shadow-lg shadow-teal-500/35 ring-1 ring-teal-400/50 font-bold'
-                      : 'font-semibold text-slate-600 hover:bg-teal-50/70 hover:text-teal-800 dark:text-zinc-400 dark:hover:bg-teal-950/30 dark:hover:text-teal-300'
+                      ? 'bg-sky-500 text-white shadow-lg shadow-sky-500/35 ring-1 ring-sky-400/50 font-bold'
+                      : 'font-semibold text-slate-600 hover:bg-sky-50/70 hover:text-sky-700 dark:text-zinc-400 dark:hover:bg-sky-950/30 dark:hover:text-sky-300'
                   }`}
                 >
                   <div
@@ -239,7 +240,7 @@ export function Sidebar() {
                         ? isCollapsed
                           ? 'bg-transparent text-inherit'
                           : 'bg-white/20 text-white'
-                        : 'bg-teal-50 text-teal-600 group-hover:bg-teal-100 dark:bg-teal-950/40 dark:text-teal-400'
+                        : 'bg-sky-50 text-sky-600 group-hover:bg-sky-100 dark:bg-sky-950/40 dark:text-sky-400'
                     }`}
                   >
                     <Handshake className="h-5 w-5" />
@@ -251,10 +252,56 @@ export function Sidebar() {
                         className={`font-mono text-[10px] font-semibold rounded-md px-1.5 py-0.5 tracking-tight ${
                           isSharingActive
                             ? 'bg-white/20 text-white'
-                            : 'bg-teal-50 text-teal-700 dark:bg-teal-950/50 dark:text-teal-300'
+                            : 'bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300'
                         }`}
                       >
                         Sharing
+                      </span>
+                    </div>
+                  )}
+                </Link>
+              );
+            })()}
+          </div>
+
+          {/* Dream Zoo — معزول عن القطاعات 1-6 */}
+          <div className="pt-1">
+            {(() => {
+              const isZooActive = normalize(pathname || '') === '/reports/zoo';
+              return (
+                <Link
+                  href="/reports/zoo"
+                  title="دريم زو (Dream Zoo)"
+                  className={`group relative flex items-center rounded-xl transition-all duration-200 ${
+                    isCollapsed ? 'justify-center h-11 w-11 mx-auto' : 'gap-3 px-3 py-2.5 text-sm'
+                  } ${
+                    isZooActive
+                      ? 'bg-[#7C4D2B] text-white shadow-lg shadow-[#7C4D2B]/30 ring-1 ring-[#C89B6E]/50 font-bold'
+                      : 'font-semibold text-slate-600 hover:bg-[#FBF6F0] hover:text-[#6B4226] dark:text-zinc-400 dark:hover:bg-[#2A1A10]/40 dark:hover:text-[#D9B08C]'
+                  }`}
+                >
+                  <div
+                    className={`flex ${isCollapsed ? 'h-full w-full' : 'h-9 w-9'} shrink-0 items-center justify-center rounded-lg transition-colors ${
+                      isZooActive
+                        ? isCollapsed
+                          ? 'bg-transparent text-inherit'
+                          : 'bg-white/20 text-white'
+                        : 'bg-[#F5ECE2] text-[#8B5A2B] group-hover:bg-[#EFE2D3] dark:bg-[#2E1C11]/70 dark:text-[#D9B08C]'
+                    }`}
+                  >
+                    <ZooEmblem className="h-5 w-5" />
+                  </div>
+                  {!isCollapsed && (
+                    <div className="flex flex-1 items-center justify-between overflow-hidden">
+                      <span className="truncate text-sm font-bold">دريم زو</span>
+                      <span
+                        className={`font-mono text-[10px] font-semibold rounded-md px-1.5 py-0.5 tracking-tight ${
+                          isZooActive
+                            ? 'bg-white/20 text-white'
+                            : 'bg-[#F5ECE2] text-[#6B4226] dark:bg-[#2E1C11]/70 dark:text-[#D9B08C]'
+                        }`}
+                      >
+                        Dream Zoo
                       </span>
                     </div>
                   )}

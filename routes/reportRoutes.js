@@ -8,6 +8,8 @@ import { Router } from "express";
 import { rbacPlaceholder } from "../middlewares/rbacPlaceholder.js";
 import { exportCaravanExcel } from "../controllers/exportController.js";
 import { handleSharingReport } from "../controllers/sharingController.js";
+import { handleZooReport } from "../controllers/zooController.js";
+import { handleItemSalesGroup } from "../controllers/itemSalesGroupController.js";
 import {
   handleHealthCheck,
   handleSectorBranches,
@@ -67,5 +69,11 @@ router.get(
 
 // 7. الأنشطة المشتركة والاستحقاقات (شيرنج / Accruals) — معزول عن القطاعات (1-6)
 router.get("/api/reports/sharing", viewerAccess, handleSharingReport);
+
+// 8. تقرير Dream Zoo (معزول عن القطاعات 1-6)
+router.get("/api/reports/zoo", viewerAccess, handleZooReport);
+
+// 9. تقرير Item Sales Group الموحد لجميع الصفحات الـ 8
+router.get("/api/reports/item-sales-group", viewerAccess, handleItemSalesGroup);
 
 export default router;

@@ -42,6 +42,16 @@ import {
   KPIsSkeleton,
 } from "@/components/reports/caravans/ExecutiveKpisSection";
 import { DailyRevenueMatrix } from "@/components/reports/caravans/DailyRevenueMatrix";
+import { ItemSalesGroupPanel, type ItemSalesGroupScope } from "@/components/reports/ItemSalesGroupPanel";
+
+const SECTOR_TYPE_TO_SCOPE: Record<number, ItemSalesGroupScope> = {
+  1: "restaurants",
+  2: "rides",
+  3: "vr",
+  4: "caravans",
+  5: "gates",
+  6: "parking",
+};
 import { GateAdjustmentsModal } from "@/components/reports/caravans/GateAdjustmentsModal";
 import { useSectorDashboard } from "@/hooks/useSectorDashboard";
 import { type SectorConfig, SECTOR_ICONS } from "@/config/sectorsConfig";
@@ -671,6 +681,13 @@ export function SectorDashboard({ sector }: SectorDashboardProps) {
                 granularity={dash.granularity}
               />
             </div>
+
+            {/* Item Sales Group */}
+            <ItemSalesGroupPanel
+              startDate={dash.start}
+              endDate={dash.end}
+              scope={SECTOR_TYPE_TO_SCOPE[sector.type] ?? "caravans"}
+            />
 
             {/* --------------------------------------------------------------------- */}
             {/* ROW 1: DYNAMICS (Branch Comparison & Conditional Revenue Trend)       */}
