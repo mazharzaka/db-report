@@ -17,7 +17,7 @@ export interface SettlementRow {
   visa: number;
   cl: number;
   total: number;
-  retail: number; // Net before VAT (Total / 1.14)
+  retail: number; // Net before VAT
   vat: number; // VAT 14% (Total - Retail)
 }
 
@@ -430,7 +430,7 @@ export function DailySettlement({
 
       {/* Audit Footnote */}
       <div className="mt-3 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
-        <span>* تم احتساب الصافي على أساس نسبة 14% ضريبة قيمة مضافة (Total / 1.14)</span>
+        <span>* تم احتساب الصافي على أساس نسبة 14% ضريبة قيمة مضافة</span>
         <span className="font-mono">
           إجمالي الإيرادات الخاضعة للتسوية: {fmtMoney(grandTotals.total)}
         </span>

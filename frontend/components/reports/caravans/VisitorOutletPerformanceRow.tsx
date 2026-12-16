@@ -57,7 +57,7 @@ export function VisitorOutletPerformanceRow({
                   <Users className="h-4 w-4" />
                 </span>
                 <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-100">
-                  سلوك إنفاق الزائر (Visitor Spend Analysis)
+                  سلوك إنفاق الزائر
                 </h3>
               </div>
               <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">

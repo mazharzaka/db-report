@@ -516,16 +516,14 @@ export function SectorDashboard({ sector }: SectorDashboardProps) {
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3 break-inside-avoid">
               {/* Card 1: Total Revenue (شامل الضريبة) */}
               <div
-                className={`flex flex-col justify-between rounded-xl p-5 shadow-sm backdrop-blur-md transition border-t-2 border ${sector.theme.kpiCard.cardBorder} ${sector.theme.kpiCard.cardBg} ring-1 ${sector.theme.kpiCard.cardRing} ${sector.theme.kpiCard.cardHover} ${sector.theme.borderAccent}`}
+                className={`flex flex-col justify-between rounded-xl p-5 shadow-sm backdrop-blur-md transition border ${sector.theme.kpiCard.cardBorder} ${sector.theme.kpiCard.cardBg} ${sector.theme.kpiCard.cardHover}`}
               >
                 <div className="flex items-start justify-between">
                   <div>
                     <span className="text-sm font-bold text-slate-800 dark:text-zinc-100">
                       إجمالي الإيرادات (شامل الضريبة)
                     </span>
-                    <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
-                      Total Sales = Cash &amp; Visa &amp; CL
-                    </p>
+                    <span className="mr-1 cursor-help text-xs text-slate-400" title="إجمالي المبيعات النقدية وبطاقات الدفع والآجل">(?)</span>
                   </div>
                   <div
                     className={`flex h-11 w-11 items-center justify-center rounded-xl shadow-2xs ${sector.theme.iconBox}`}
@@ -543,7 +541,7 @@ export function SectorDashboard({ sector }: SectorDashboardProps) {
                   >
                     <Money
                       value={financialTotals.total}
-                      symbolClassName="text-sm opacity-60 font-normal mr-1.5 select-none"
+                      symbolClassName="text-sm text-slate-400 font-normal mr-1.5 select-none"
                     />
                   </div>
                   <span
@@ -564,17 +562,15 @@ export function SectorDashboard({ sector }: SectorDashboardProps) {
               </div>
 
               {/* Card 2: Net Sales (الصافي) */}
-              <div className="flex flex-col justify-between rounded-xl p-5 shadow-sm backdrop-blur-md transition border-t-2 border border-emerald-200/80 bg-emerald-50/50 ring-1 ring-emerald-500/10 hover:border-emerald-300 dark:border-emerald-900/40 dark:bg-emerald-950/20 dark:ring-emerald-400/10 border-t-emerald-500 dark:border-t-emerald-400">
+              <div className="flex flex-col justify-between rounded-xl p-5 shadow-sm backdrop-blur-md transition border border-[#1e293b] bg-[#0f172a] hover:border-slate-600">
                 <div className="flex items-start justify-between">
                   <div>
                     <span className="text-sm font-bold text-slate-800 dark:text-zinc-100">
-                      الصافي (Net Sales)
+                      صافي المبيعات
                     </span>
-                    <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
-                      {sector.type === 5 ? "Total - Actual VAT (14% & 5%)" : "Retail (Total / 1.14)"}
-                    </p>
+                    <span className="mr-1 cursor-help text-xs text-slate-400" title={sector.type === 5 ? "الإجمالي بعد خصم ضريبة القيمة المضافة الفعلية" : "الإجمالي بعد خصم ضريبة القيمة المضافة"}>(?)</span>
                   </div>
-                  <div className="flex h-11 w-11 items-center justify-center rounded-xl shadow-2xs bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-xl shadow-2xs bg-emerald-500/10 text-emerald-400">
                     <Scale className="h-5 w-5" />
                   </div>
                 </div>
@@ -586,7 +582,7 @@ export function SectorDashboard({ sector }: SectorDashboardProps) {
                   >
                     <Money
                       value={financialTotals.retail}
-                      symbolClassName="text-sm opacity-60 font-normal mr-1.5 select-none"
+                      symbolClassName="text-sm text-slate-400 font-normal mr-1.5 select-none"
                     />
                   </div>
                   <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold bg-emerald-100/80 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
@@ -605,15 +601,13 @@ export function SectorDashboard({ sector }: SectorDashboardProps) {
               </div>
 
               {/* Card 3: VAT (ضريبة القيمة المضافة) */}
-              <div className="flex flex-col justify-between rounded-xl p-5 shadow-sm backdrop-blur-md transition border-t-2 border border-amber-200/80 bg-amber-50/50 ring-1 ring-amber-500/10 hover:border-amber-300 dark:border-amber-900/40 dark:bg-amber-950/20 dark:ring-amber-400/10 border-t-amber-500 dark:border-t-amber-400">
+              <div className="flex flex-col justify-between rounded-xl p-5 shadow-sm backdrop-blur-md transition border border-[#1e293b] bg-[#0f172a] hover:border-slate-600">
                 <div className="flex items-start justify-between">
                   <div>
                     <span className="text-sm font-bold text-slate-800 dark:text-zinc-100">
-                      {sector.type === 5 ? "ضريبة القيمة المضافة (14% & 5%)" : "ضريبة القيمة المضافة (VAT 14%)"}
+                      {sector.type === 5 ? "ضريبة القيمة المضافة (14% & 5%)" : "ضريبة القيمة المضافة (14%)"}
                     </span>
-                    <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
-                      Total - Net
-                    </p>
+                    <span className="mr-1 cursor-help text-xs text-slate-400" title="الفرق بين الإجمالي والصافي">(?)</span>
                   </div>
                   <div className="flex h-11 w-11 items-center justify-center rounded-xl shadow-2xs bg-amber-500/10 text-amber-600 dark:bg-amber-500/20 dark:text-amber-400">
                     <Percent className="h-5 w-5" />
@@ -627,7 +621,7 @@ export function SectorDashboard({ sector }: SectorDashboardProps) {
                   >
                     <Money
                       value={financialTotals.vat}
-                      symbolClassName="text-sm opacity-60 font-normal mr-1.5 select-none"
+                      symbolClassName="text-sm text-slate-400 font-normal mr-1.5 select-none"
                     />
                   </div>
                   <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold bg-amber-100/80 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">

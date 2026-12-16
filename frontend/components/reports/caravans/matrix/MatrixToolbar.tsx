@@ -97,7 +97,7 @@ export const MatrixToolbar = React.memo(function MatrixToolbar({
             ) : (
               <FileSpreadsheet className="h-4 w-4" />
             )}
-            <span>تصدير المصفوفة (Excel)</span>
+            <span>تصدير التقرير (Excel)</span>
           </button>
         </div>
       </div>

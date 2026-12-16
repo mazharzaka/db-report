@@ -377,7 +377,7 @@ export function ItemSalesGroupPanel({
               {title}
             </h2>
             <p className="text-xs text-slate-500 dark:text-zinc-400">
-              {filteredItems.length} صنف • دقة DECIMAL(18,6)
+              {filteredItems.length} صنف
             </p>
           </div>
         </div>

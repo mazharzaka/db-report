@@ -107,7 +107,7 @@ export const SECTOR_THEMES: Record<number, SectorTheme> = {
     borderTop: 'border-t-2 border-[#881337] dark:border-rose-400',
     iconBox: 'bg-rose-900/10 text-[#881337] dark:bg-rose-900/20 dark:text-rose-400',
     badgeBg: 'bg-rose-100/80 text-[#881337] dark:bg-rose-900/40 dark:text-rose-300',
-    bannerGradient: 'bg-gradient-to-l from-rose-900/15 via-rose-900/5 to-transparent dark:from-rose-950/40 dark:via-rose-950/20 dark:to-slate-900/60 border-rose-900/30',
+    bannerGradient: 'bg-[#0f172a] border border-[#1e293b] border-r-4 border-[#881337]',
     btnPrimary: 'bg-rose-600 hover:bg-rose-700 text-white shadow-sm font-semibold active:scale-95',
     btnActive: 'bg-rose-600 text-white shadow-sm font-bold',
     badgeSolid: 'bg-rose-600 text-white',
@@ -121,7 +121,7 @@ export const SECTOR_THEMES: Record<number, SectorTheme> = {
     activeTab: 'bg-rose-600 text-white shadow-sm font-bold',
     activeToggle: 'bg-rose-600 text-white shadow-xs font-bold',
     activePreset: 'bg-rose-600 text-white shadow-xs font-bold',
-    sidebarActiveBg: 'bg-rose-600 text-white shadow-lg shadow-rose-500/35 ring-1 ring-rose-400/50 font-bold',
+    sidebarActiveBg: 'bg-rose-600 text-white font-bold',
 
     // Calendar Tokens
     calendarActiveTrigger: 'border-[#881337] bg-rose-50/80 text-[#881337] ring-2 ring-rose-500/20 dark:border-rose-400 dark:bg-zinc-900 dark:text-rose-200',
@@ -133,18 +133,18 @@ export const SECTOR_THEMES: Record<number, SectorTheme> = {
     calendarFocusRing: 'focus:border-rose-500 focus:ring-1 focus:ring-rose-500',
 
     // KPI Card Tokens
-    kpiCardBorder: 'border-rose-200/80 dark:border-rose-900/40',
-    kpiCardBg: 'bg-rose-50/50 dark:bg-rose-950/20',
+    kpiCardBorder: 'border-[#1e293b]',
+    kpiCardBg: 'bg-[#0f172a]',
     kpiIconBg: 'bg-rose-500/10 text-rose-600 dark:bg-rose-500/20 dark:text-rose-400',
     kpiAccentText: 'text-rose-600 dark:text-rose-400 font-bold',
     kpiHighlightBadge: 'bg-rose-100/80 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300 font-semibold',
     kpiCard: {
-      cardBorder: 'border-rose-200/80 dark:border-rose-900/40',
-      cardBg: 'bg-rose-50/50 dark:bg-rose-950/20',
-      cardRing: 'ring-rose-900/10 dark:ring-rose-400/10',
-      cardHover: 'hover:border-rose-400 dark:hover:border-rose-700',
+      cardBorder: 'border-[#1e293b]',
+      cardBg: 'bg-[#0f172a]',
+      cardRing: 'ring-0',
+      cardHover: 'hover:border-slate-600',
       badge: 'bg-rose-100/80 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300',
-      divider: 'border-rose-100/80 dark:border-rose-900/30',
+      divider: 'border-[#1e293b]',
     },
 
     // Matrix Table Tokens
@@ -190,7 +190,7 @@ export const SECTOR_THEMES: Record<number, SectorTheme> = {
     borderTop: 'border-t-2 border-orange-500 dark:border-orange-400',
     iconBox: 'bg-orange-500/10 text-orange-600 dark:bg-orange-500/20 dark:text-orange-400',
     badgeBg: 'bg-orange-100/80 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300',
-    bannerGradient: 'bg-gradient-to-l from-orange-500/15 via-orange-500/5 to-transparent dark:from-orange-500/20 dark:via-orange-950/40 dark:to-slate-900/60 border-orange-500/30',
+    bannerGradient: 'bg-[#0f172a] border border-[#1e293b] border-r-4 border-orange-500',
     btnPrimary: 'bg-orange-600 hover:bg-orange-700 text-white shadow-sm font-semibold active:scale-95',
     btnActive: 'bg-orange-600 text-white shadow-sm font-bold',
     badgeSolid: 'bg-orange-600 text-white',
@@ -204,7 +204,7 @@ export const SECTOR_THEMES: Record<number, SectorTheme> = {
     activeTab: 'bg-orange-600 text-white shadow-sm font-bold',
     activeToggle: 'bg-orange-600 text-white shadow-xs font-bold',
     activePreset: 'bg-orange-600 text-white shadow-xs font-bold',
-    sidebarActiveBg: 'bg-orange-600 text-white shadow-lg shadow-orange-500/35 ring-1 ring-orange-400/50 font-bold',
+    sidebarActiveBg: 'bg-orange-600 text-white font-bold',
 
     // Calendar Tokens
     calendarActiveTrigger: 'border-orange-500 bg-orange-50/80 text-orange-950 ring-2 ring-orange-500/20 dark:border-orange-400 dark:bg-zinc-900 dark:text-orange-200',
@@ -216,18 +216,18 @@ export const SECTOR_THEMES: Record<number, SectorTheme> = {
     calendarFocusRing: 'focus:border-orange-500 focus:ring-1 focus:ring-orange-500',
 
     // KPI Card Tokens
-    kpiCardBorder: 'border-orange-200/80 dark:border-orange-900/40',
-    kpiCardBg: 'bg-orange-50/50 dark:bg-orange-950/20',
+    kpiCardBorder: 'border-[#1e293b]',
+    kpiCardBg: 'bg-[#0f172a]',
     kpiIconBg: 'bg-orange-500/10 text-orange-600 dark:bg-orange-500/20 dark:text-orange-400',
     kpiAccentText: 'text-orange-600 dark:text-orange-400 font-bold',
     kpiHighlightBadge: 'bg-orange-100/80 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300 font-semibold',
     kpiCard: {
-      cardBorder: 'border-orange-200/80 dark:border-orange-900/40',
-      cardBg: 'bg-orange-50/50 dark:bg-orange-950/20',
-      cardRing: 'ring-orange-500/10 dark:ring-orange-400/10',
-      cardHover: 'hover:border-orange-300 dark:hover:border-orange-700',
+      cardBorder: 'border-[#1e293b]',
+      cardBg: 'bg-[#0f172a]',
+      cardRing: 'ring-0',
+      cardHover: 'hover:border-slate-600',
       badge: 'bg-orange-100/80 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300',
-      divider: 'border-orange-100/80 dark:border-orange-900/30',
+      divider: 'border-[#1e293b]',
     },
 
     // Matrix Table Tokens
@@ -273,7 +273,7 @@ export const SECTOR_THEMES: Record<number, SectorTheme> = {
     borderTop: 'border-t-2 border-purple-500 dark:border-purple-400',
     iconBox: 'bg-purple-500/10 text-purple-600 dark:bg-purple-500/20 dark:text-purple-400',
     badgeBg: 'bg-purple-100/80 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300',
-    bannerGradient: 'bg-gradient-to-l from-purple-500/15 via-purple-500/5 to-transparent dark:from-purple-500/20 dark:via-purple-950/40 dark:to-slate-900/60 border-purple-500/30',
+    bannerGradient: 'bg-[#0f172a] border border-[#1e293b] border-r-4 border-purple-500',
     btnPrimary: 'bg-purple-600 hover:bg-purple-700 text-white shadow-sm font-semibold active:scale-95',
     btnActive: 'bg-purple-600 text-white shadow-sm font-bold',
     badgeSolid: 'bg-purple-600 text-white',
@@ -287,7 +287,7 @@ export const SECTOR_THEMES: Record<number, SectorTheme> = {
     activeTab: 'bg-purple-600 text-white shadow-sm font-bold',
     activeToggle: 'bg-purple-600 text-white shadow-xs font-bold',
     activePreset: 'bg-purple-600 text-white shadow-xs font-bold',
-    sidebarActiveBg: 'bg-purple-600 text-white shadow-lg shadow-purple-500/35 ring-1 ring-purple-400/50 font-bold',
+    sidebarActiveBg: 'bg-purple-600 text-white font-bold',
 
     // Calendar Tokens
     calendarActiveTrigger: 'border-purple-700 bg-purple-50/80 text-purple-950 ring-2 ring-purple-500/20 dark:border-purple-500 dark:bg-zinc-900 dark:text-purple-200',
@@ -299,18 +299,18 @@ export const SECTOR_THEMES: Record<number, SectorTheme> = {
     calendarFocusRing: 'focus:border-purple-500 focus:ring-1 focus:ring-purple-500',
 
     // KPI Card Tokens
-    kpiCardBorder: 'border-purple-200/80 dark:border-purple-900/40',
-    kpiCardBg: 'bg-purple-50/50 dark:bg-purple-950/20',
+    kpiCardBorder: 'border-[#1e293b]',
+    kpiCardBg: 'bg-[#0f172a]',
     kpiIconBg: 'bg-purple-500/10 text-purple-600 dark:bg-purple-500/20 dark:text-purple-400',
     kpiAccentText: 'text-purple-600 dark:text-purple-400 font-bold',
     kpiHighlightBadge: 'bg-purple-100/80 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300 font-semibold',
     kpiCard: {
-      cardBorder: 'border-purple-200/80 dark:border-purple-900/40',
-      cardBg: 'bg-purple-50/50 dark:bg-purple-950/20',
-      cardRing: 'ring-purple-500/10 dark:ring-purple-400/10',
-      cardHover: 'hover:border-purple-300 dark:hover:border-purple-700',
+      cardBorder: 'border-[#1e293b]',
+      cardBg: 'bg-[#0f172a]',
+      cardRing: 'ring-0',
+      cardHover: 'hover:border-slate-600',
       badge: 'bg-purple-100/80 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300',
-      divider: 'border-purple-100/80 dark:border-purple-900/30',
+      divider: 'border-[#1e293b]',
     },
 
     // Matrix Table Tokens
@@ -356,7 +356,7 @@ export const SECTOR_THEMES: Record<number, SectorTheme> = {
     borderTop: 'border-t-2 border-blue-500 dark:border-blue-400',
     iconBox: 'bg-blue-500/10 text-blue-600 dark:bg-blue-500/20 dark:text-blue-400',
     badgeBg: 'bg-blue-100/80 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300',
-    bannerGradient: 'bg-gradient-to-l from-blue-500/15 via-blue-500/5 to-transparent dark:from-blue-500/20 dark:via-blue-950/40 dark:to-slate-900/60 border-blue-500/30',
+    bannerGradient: 'bg-[#0f172a] border border-[#1e293b] border-r-4 border-blue-500',
     btnPrimary: 'bg-blue-600 hover:bg-blue-700 text-white shadow-sm font-semibold active:scale-95',
     btnActive: 'bg-blue-600 text-white shadow-sm font-bold',
     badgeSolid: 'bg-blue-600 text-white',
@@ -370,7 +370,7 @@ export const SECTOR_THEMES: Record<number, SectorTheme> = {
     activeTab: 'bg-blue-600 text-white shadow-sm font-bold',
     activeToggle: 'bg-blue-600 text-white shadow-xs font-bold',
     activePreset: 'bg-blue-600 text-white shadow-xs font-bold',
-    sidebarActiveBg: 'bg-blue-600 text-white shadow-lg shadow-blue-500/35 ring-1 ring-blue-400/50 font-bold',
+    sidebarActiveBg: 'bg-blue-600 text-white font-bold',
 
     // Calendar Tokens
     calendarActiveTrigger: 'border-blue-500 bg-blue-50/80 text-blue-950 ring-2 ring-blue-500/20 dark:border-blue-400 dark:bg-zinc-900 dark:text-blue-200',
@@ -382,18 +382,18 @@ export const SECTOR_THEMES: Record<number, SectorTheme> = {
     calendarFocusRing: 'focus:border-blue-500 focus:ring-1 focus:ring-blue-500',
 
     // KPI Card Tokens
-    kpiCardBorder: 'border-blue-200/80 dark:border-blue-900/40',
-    kpiCardBg: 'bg-blue-50/50 dark:bg-blue-950/20',
+    kpiCardBorder: 'border-[#1e293b]',
+    kpiCardBg: 'bg-[#0f172a]',
     kpiIconBg: 'bg-blue-500/10 text-blue-600 dark:bg-blue-500/20 dark:text-blue-400',
     kpiAccentText: 'text-blue-600 dark:text-blue-400 font-bold',
     kpiHighlightBadge: 'bg-blue-100/80 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300 font-semibold',
     kpiCard: {
-      cardBorder: 'border-blue-200/80 dark:border-blue-900/40',
-      cardBg: 'bg-blue-50/50 dark:bg-blue-950/20',
-      cardRing: 'ring-blue-500/10 dark:ring-blue-400/10',
-      cardHover: 'hover:border-blue-300 dark:hover:border-blue-700',
+      cardBorder: 'border-[#1e293b]',
+      cardBg: 'bg-[#0f172a]',
+      cardRing: 'ring-0',
+      cardHover: 'hover:border-slate-600',
       badge: 'bg-blue-100/80 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300',
-      divider: 'border-blue-100/80 dark:border-blue-900/30',
+      divider: 'border-[#1e293b]',
     },
 
     // Matrix Table Tokens
@@ -439,7 +439,7 @@ export const SECTOR_THEMES: Record<number, SectorTheme> = {
     borderTop: 'border-t-2 border-emerald-500 dark:border-emerald-400',
     iconBox: 'bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400',
     badgeBg: 'bg-emerald-100/80 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300',
-    bannerGradient: 'bg-gradient-to-l from-emerald-500/15 via-emerald-500/5 to-transparent dark:from-emerald-500/20 dark:via-emerald-950/40 dark:to-slate-900/60 border-emerald-500/30',
+    bannerGradient: 'bg-[#0f172a] border border-[#1e293b] border-r-4 border-emerald-500',
     btnPrimary: 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm font-semibold active:scale-95',
     btnActive: 'bg-emerald-600 text-white shadow-sm font-bold',
     badgeSolid: 'bg-emerald-600 text-white',
@@ -453,7 +453,7 @@ export const SECTOR_THEMES: Record<number, SectorTheme> = {
     activeTab: 'bg-emerald-600 text-white shadow-sm font-bold',
     activeToggle: 'bg-emerald-600 text-white shadow-xs font-bold',
     activePreset: 'bg-emerald-600 text-white shadow-xs font-bold',
-    sidebarActiveBg: 'bg-emerald-600 text-white shadow-lg shadow-emerald-500/35 ring-1 ring-emerald-400/50 font-bold',
+    sidebarActiveBg: 'bg-emerald-600 text-white font-bold',
 
     // Calendar Tokens
     calendarActiveTrigger: 'border-emerald-500 bg-emerald-50/80 text-emerald-950 ring-2 ring-emerald-500/20 dark:border-emerald-400 dark:bg-zinc-900 dark:text-emerald-200',
@@ -465,18 +465,18 @@ export const SECTOR_THEMES: Record<number, SectorTheme> = {
     calendarFocusRing: 'focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500',
 
     // KPI Card Tokens
-    kpiCardBorder: 'border-emerald-200/80 dark:border-emerald-900/40',
-    kpiCardBg: 'bg-emerald-50/50 dark:bg-emerald-950/20',
+    kpiCardBorder: 'border-[#1e293b]',
+    kpiCardBg: 'bg-[#0f172a]',
     kpiIconBg: 'bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400',
     kpiAccentText: 'text-emerald-600 dark:text-emerald-400 font-bold',
     kpiHighlightBadge: 'bg-emerald-100/80 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 font-semibold',
     kpiCard: {
-      cardBorder: 'border-emerald-200/80 dark:border-emerald-900/40',
-      cardBg: 'bg-emerald-50/50 dark:bg-emerald-950/20',
-      cardRing: 'ring-emerald-500/10 dark:ring-emerald-400/10',
-      cardHover: 'hover:border-emerald-300 dark:hover:border-emerald-700',
+      cardBorder: 'border-[#1e293b]',
+      cardBg: 'bg-[#0f172a]',
+      cardRing: 'ring-0',
+      cardHover: 'hover:border-slate-600',
       badge: 'bg-emerald-100/80 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300',
-      divider: 'border-emerald-100/80 dark:border-emerald-900/30',
+      divider: 'border-[#1e293b]',
     },
 
     // Matrix Table Tokens
@@ -522,7 +522,7 @@ export const SECTOR_THEMES: Record<number, SectorTheme> = {
     borderTop: 'border-t-2 border-yellow-500 dark:border-yellow-400',
     iconBox: 'bg-yellow-500/15 text-yellow-800 dark:bg-yellow-500/25 dark:text-yellow-300',
     badgeBg: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-300',
-    bannerGradient: 'bg-gradient-to-l from-yellow-500/20 via-yellow-500/5 to-transparent dark:from-yellow-500/20 dark:via-yellow-950/40 dark:to-slate-900/60 border-yellow-500/40',
+    bannerGradient: 'bg-[#0f172a] border border-[#1e293b] border-r-4 border-yellow-500',
     btnPrimary: 'bg-yellow-500 hover:bg-yellow-600 text-slate-950 shadow-sm font-bold active:scale-95',
     btnActive: 'bg-yellow-500 text-slate-950 shadow-sm font-bold',
     badgeSolid: 'bg-yellow-500 text-slate-950 font-bold',
@@ -536,7 +536,7 @@ export const SECTOR_THEMES: Record<number, SectorTheme> = {
     activeTab: 'bg-yellow-500 text-slate-950 shadow-sm font-bold',
     activeToggle: 'bg-yellow-500 text-slate-950 shadow-xs font-bold',
     activePreset: 'bg-yellow-500 text-slate-950 shadow-xs font-bold',
-    sidebarActiveBg: 'bg-yellow-500 text-slate-950 shadow-lg shadow-yellow-500/35 ring-1 ring-yellow-300/60 font-bold',
+    sidebarActiveBg: 'bg-yellow-500 text-slate-950 font-bold',
 
     // Calendar Tokens
     calendarActiveTrigger: 'border-yellow-500 bg-yellow-50/80 text-yellow-950 ring-2 ring-yellow-500/20 dark:border-yellow-400 dark:bg-zinc-900 dark:text-yellow-200',
@@ -548,18 +548,18 @@ export const SECTOR_THEMES: Record<number, SectorTheme> = {
     calendarFocusRing: 'focus:border-yellow-500 focus:ring-1 focus:ring-yellow-500',
 
     // KPI Card Tokens
-    kpiCardBorder: 'border-yellow-200/80 dark:border-yellow-800/40',
-    kpiCardBg: 'bg-yellow-50/50 dark:bg-yellow-950/20',
+    kpiCardBorder: 'border-[#1e293b]',
+    kpiCardBg: 'bg-[#0f172a]',
     kpiIconBg: 'bg-yellow-500/15 text-yellow-800 dark:bg-yellow-500/25 dark:text-yellow-300',
     kpiAccentText: 'text-yellow-700 dark:text-yellow-400 font-bold',
     kpiHighlightBadge: 'bg-yellow-100 text-yellow-900 dark:bg-yellow-900/40 dark:text-yellow-200 font-semibold',
     kpiCard: {
-      cardBorder: 'border-yellow-200/80 dark:border-yellow-800/40',
-      cardBg: 'bg-yellow-50/50 dark:bg-yellow-950/20',
-      cardRing: 'ring-yellow-500/10 dark:ring-yellow-400/10',
-      cardHover: 'hover:border-yellow-400 dark:hover:border-yellow-600',
+      cardBorder: 'border-[#1e293b]',
+      cardBg: 'bg-[#0f172a]',
+      cardRing: 'ring-0',
+      cardHover: 'hover:border-slate-600',
       badge: 'bg-yellow-100 text-yellow-900 dark:bg-yellow-900/40 dark:text-yellow-200',
-      divider: 'border-yellow-200/80 dark:border-yellow-900/30',
+      divider: 'border-[#1e293b]',
     },
 
     // Matrix Table Tokens

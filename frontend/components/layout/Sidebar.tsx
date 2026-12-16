@@ -27,32 +27,32 @@ const SECTOR_SIDEBAR_STYLES: Record<string, {
   activeBadge: string;
 }> = {
   caravans: {
-    activeContainer: 'bg-blue-600 text-white shadow-lg shadow-blue-500/35 ring-1 ring-blue-400/50 font-bold',
+    activeContainer: 'bg-blue-600 text-white font-bold',
     activeIcon: 'bg-white/20 text-white',
     activeBadge: 'bg-white/20 text-white',
   },
   vr: {
-    activeContainer: 'bg-purple-600 text-white shadow-lg shadow-purple-500/35 ring-1 ring-purple-400/50 font-bold',
+    activeContainer: 'bg-purple-600 text-white font-bold',
     activeIcon: 'bg-white/20 text-white',
     activeBadge: 'bg-white/20 text-white',
   },
   rides: {
-    activeContainer: 'bg-orange-600 text-white shadow-lg shadow-orange-500/35 ring-1 ring-orange-400/50 font-bold',
+    activeContainer: 'bg-orange-600 text-white font-bold',
     activeIcon: 'bg-white/20 text-white',
     activeBadge: 'bg-white/20 text-white',
   },
   gates: {
-    activeContainer: 'bg-emerald-600 text-white shadow-lg shadow-emerald-500/35 ring-1 ring-emerald-400/50 font-bold',
+    activeContainer: 'bg-emerald-600 text-white font-bold',
     activeIcon: 'bg-white/20 text-white',
     activeBadge: 'bg-white/20 text-white',
   },
   parking: {
-    activeContainer: 'bg-yellow-500 text-slate-950 shadow-lg shadow-yellow-500/35 ring-1 ring-yellow-300/60 font-bold',
+    activeContainer: 'bg-yellow-500 text-slate-950 font-bold',
     activeIcon: 'bg-black/15 text-slate-950',
     activeBadge: 'bg-black/15 text-slate-950',
   },
   restaurants: {
-    activeContainer: 'bg-rose-600 text-white shadow-lg shadow-rose-500/35 ring-1 ring-rose-400/50 font-bold',
+    activeContainer: 'bg-rose-600 text-white font-bold',
     activeIcon: 'bg-white/20 text-white',
     activeBadge: 'bg-white/20 text-white',
   },
@@ -118,7 +118,7 @@ export function Sidebar() {
             className="flex items-center gap-3 overflow-hidden text-right"
             title="منظومة دريم بارك المركزية"
           >
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-orange-500 to-amber-600 shadow-sm text-white font-bold p-1">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#0f172a] border border-[#1e293b] text-white font-bold p-1">
               <img
                 src="/dreampark-logo.png"
                 alt="Dream Park"
@@ -213,7 +213,7 @@ export function Sidebar() {
             );
           })}
 
-          {/* الأنشطة المشتركة والاستحقاقات (شيرنج / Accruals) — معزول عن القطاعات 1-6 */}
+          {/* الأنشطة المشتركة والاستحقاقات (شيرنج (الاستحقاقات)) — معزول عن القطاعات 1-6 */}
           <div className="pt-2">
             {!isCollapsed && (
               <div className="px-2 pb-1.5 text-[11px] font-bold text-slate-400 dark:text-zinc-500">
@@ -225,12 +225,12 @@ export function Sidebar() {
               return (
                 <Link
                   href="/reports/sharing"
-                  title="شيرنج / Accruals"
+                  title="شيرنج (الاستحقاقات)"
                   className={`group relative flex items-center rounded-xl transition-all duration-200 ${
                     isCollapsed ? 'justify-center h-11 w-11 mx-auto' : 'gap-3 px-3 py-2.5 text-sm'
                   } ${
                     isSharingActive
-                      ? 'bg-sky-500 text-white shadow-lg shadow-sky-500/35 ring-1 ring-sky-400/50 font-bold'
+                      ? 'bg-sky-500 text-white font-bold'
                       : 'font-semibold text-slate-600 hover:bg-sky-50/70 hover:text-sky-700 dark:text-zinc-400 dark:hover:bg-sky-950/30 dark:hover:text-sky-300'
                   }`}
                 >
@@ -247,7 +247,7 @@ export function Sidebar() {
                   </div>
                   {!isCollapsed && (
                     <div className="flex flex-1 items-center justify-between overflow-hidden">
-                      <span className="truncate text-sm font-bold">شيرنج / Accruals</span>
+                      <span className="truncate text-sm font-bold">شيرنج (الاستحقاقات)</span>
                       <span
                         className={`font-mono text-[10px] font-semibold rounded-md px-1.5 py-0.5 tracking-tight ${
                           isSharingActive
@@ -276,7 +276,7 @@ export function Sidebar() {
                     isCollapsed ? 'justify-center h-11 w-11 mx-auto' : 'gap-3 px-3 py-2.5 text-sm'
                   } ${
                     isZooActive
-                      ? 'bg-[#7C4D2B] text-white shadow-lg shadow-[#7C4D2B]/30 ring-1 ring-[#C89B6E]/50 font-bold'
+                      ? 'bg-[#7C4D2B] text-white font-bold'
                       : 'font-semibold text-slate-600 hover:bg-[#FBF6F0] hover:text-[#6B4226] dark:text-zinc-400 dark:hover:bg-[#2A1A10]/40 dark:hover:text-[#D9B08C]'
                   }`}
                 >
