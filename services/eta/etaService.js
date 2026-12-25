@@ -83,7 +83,10 @@ export async function getEtaErrors({
   const whereClauses = ["details IS NOT NULL AND DATALENGTH(details) > 0"];
 
   if (safeExcludeIds.length > 0) {
-    whereClauses.push(`id NOT IN (${safeExcludeIds.join(",")})`);
+    const excludedList = safeExcludeIds.join(",");
+    whereClauses.push(
+      `id NOT IN (${excludedList}) AND Doc_no_ETA NOT IN (SELECT Doc_no_ETA FROM dbo.receipts_err WITH (NOLOCK) WHERE id IN (${excludedList}))`
+    );
   }
   if (fromStart) whereClauses.push("[Date] >= @fromStart");
   if (toNextDay) whereClauses.push("[Date] < @toNextDay");
@@ -106,27 +109,47 @@ export async function getEtaErrors({
   };
 
   const countQuery = `
-    SELECT COUNT(*) AS totalCount
+    SELECT COUNT(DISTINCT Doc_no_ETA) AS totalCount
     FROM dbo.receipts_err WITH (NOLOCK)
     ${whereSql};
   `;
 
   const dataQuery = `
+    WITH RankedErrors AS (
+      SELECT
+        id,
+        Doc_no_ETA AS docNoEta,
+        CONVERT(varchar(10), [Date], 23) AS [date],
+        Branch_Code AS branchCode,
+        documentType,
+        Total AS total,
+        Vat AS vat,
+        Net AS net,
+        details,
+        uuid,
+        submissionId,
+        [JSON] AS rawJson,
+        ROW_NUMBER() OVER (PARTITION BY Doc_no_ETA ORDER BY id DESC) AS rn,
+        COUNT(*) OVER (PARTITION BY Doc_no_ETA) AS attempts
+      FROM dbo.receipts_err WITH (NOLOCK)
+      ${whereSql}
+    )
     SELECT
       id,
-      Doc_no_ETA AS docNoEta,
-      CONVERT(varchar(10), [Date], 23) AS [date],
-      Branch_Code AS branchCode,
+      docNoEta,
+      [date],
+      branchCode,
       documentType,
-      Total AS total,
-      Vat AS vat,
-      Net AS net,
+      total,
+      vat,
+      net,
       details,
       uuid,
       submissionId,
-      [JSON] AS rawJson
-    FROM dbo.receipts_err WITH (NOLOCK)
-    ${whereSql}
+      rawJson,
+      attempts
+    FROM RankedErrors
+    WHERE rn = 1
     ORDER BY id DESC
     OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY;
   `;
@@ -170,6 +193,7 @@ export async function getEtaErrors({
       details: String(row.details ?? "").trim(),
       uuid: String(row.uuid ?? ""),
       submissionId: String(row.submissionId ?? ""),
+      attempts: Number(row.attempts ?? 1),
     };
   });
 

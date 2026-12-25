@@ -15,6 +15,22 @@
     "submissionId": "Y97H987DWC3HY8NTS1VETPAM10",
     "resubmittedAt": "2026-12-25T14:43:26.897Z"
   },
+  "8024123": {
+    "id": "8024123",
+    "docNoEta": "altaawws_1030_2026-12-24_1",
+    "branchCode": 1030,
+    "newUuid": "ea817a9b5ae298f9113e9c226ed1e9c82a66aa99e5520d89b70622e655ba15f5",
+    "submissionId": "BRMHA0PX9W3YRWAF6EH2WPAM10",
+    "resubmittedAt": "2026-12-25T15:11:40.944Z"
+  },
+  "8024383": {
+    "id": "8024383",
+    "docNoEta": "Orental121_4_2026-12-25_2",
+    "branchCode": 4,
+    "newUuid": "c85cd1d7d595098fe2cd106771b57685da33abb5df66ba38e6bdf894dca3ab9c",
+    "submissionId": "WWER5WXF8KP9499QCC86WPAM10",
+    "resubmittedAt": "2026-12-25T15:13:51.636Z"
+  },
   "8024650": {
     "id": "8024650",
     "docNoEta": "Toys_1024_2026-12-24_1",
@@ -22,5 +38,29 @@
     "newUuid": "ff2e31cc05e7308c79c27e15fb40c5380033d036d15a7e4d06613f162d1c1e7d",
     "submissionId": "NXREM3TF9NBFC6FDBHKYTPAM10",
     "resubmittedAt": "2026-12-25T14:52:03.417Z"
+  },
+  "8024652": {
+    "id": "8024652",
+    "docNoEta": "Toys_1024_2026-12-25_1",
+    "branchCode": 1024,
+    "newUuid": "36bbd4ac9d15e6ace7f33d7124b61e8265be8282428000b1b90881d599b452a6",
+    "submissionId": "AW18JK48VSFBXVXFVQC7WPAM10",
+    "resubmittedAt": "2026-12-25T15:14:19.963Z"
+  },
+  "8024801": {
+    "id": "8024801",
+    "docNoEta": "Orental121_4_2026-12-25_3",
+    "branchCode": 4,
+    "newUuid": "62219c900ba25a69d52148d04934b6e74bfe373206c695f3092ccdc096333b47",
+    "submissionId": "4FXVCRR27AKFFK5YZB65XPAM10",
+    "resubmittedAt": "2026-12-25T15:30:36.505Z"
+  },
+  "8024994": {
+    "id": "8024994",
+    "docNoEta": "Limo_1023_2026-12-25_1",
+    "branchCode": 1023,
+    "newUuid": "2d4bb010f7360590bb3aa25c1657f69cc52394ec11e87fe4dc12fa417888eea0",
+    "submissionId": "A6B1AK98G1VN44TWTYJXWPAM10",
+    "resubmittedAt": "2026-12-25T15:26:27.291Z"
   }
 }
