@@ -13,6 +13,7 @@ import { getPool } from "./db/sqlPool.js";
 import { compressionMiddleware } from "./middlewares/compression.js";
 import { errorHandler } from "./middlewares/errorHandler.js";
 import reportRoutes from "./routes/reportRoutes.js";
+import etaRoutes from "./routes/etaRoutes.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -30,6 +31,7 @@ app.use(express.static(path.join(__dirname, "public")));
 
 // 2. Modular API Routes
 app.use(reportRoutes);
+app.use(etaRoutes);
 
 // 3. Static SPA Fallbacks
 app.get("/", (_req, res) => {

@@ -1,0 +1,26 @@
+{
+  "8024088": {
+    "id": "8024088",
+    "docNoEta": "Egyptian_1010_2026-12-24_1",
+    "branchCode": 1010,
+    "newUuid": "7a73fae883b98f4ed514eab2e52b26b2dae360ec5da98491b693f24f8034fb61",
+    "submissionId": "94GMZ20HWARH55PTHHSFTPAM10",
+    "resubmittedAt": "2026-12-25T14:43:58.162Z"
+  },
+  "8024090": {
+    "id": "8024090",
+    "docNoEta": "Caravan229_1018_2026-12-24_1",
+    "branchCode": 1018,
+    "newUuid": "d34d101c81fd71dbb053f952058d7c0bd592bbe532052a8d6a5aa3fd532a7049",
+    "submissionId": "Y97H987DWC3HY8NTS1VETPAM10",
+    "resubmittedAt": "2026-12-25T14:43:26.897Z"
+  },
+  "8024650": {
+    "id": "8024650",
+    "docNoEta": "Toys_1024_2026-12-24_1",
+    "branchCode": 1024,
+    "newUuid": "ff2e31cc05e7308c79c27e15fb40c5380033d036d15a7e4d06613f162d1c1e7d",
+    "submissionId": "NXREM3TF9NBFC6FDBHKYTPAM10",
+    "resubmittedAt": "2026-12-25T14:52:03.417Z"
+  }
+}

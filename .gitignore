@@ -6,9 +6,13 @@ frontend/node_modules/
 # Environment Variables & Virtual Environments
 .env
 .env.*
+.env.local
+frontend/.env.local
 !.env.example
 v.env
 *.env
+eta-extracted-config.json
+frontend/eta-extracted-config.json
 .venv/
 venv/
 env/

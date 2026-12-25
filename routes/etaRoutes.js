@@ -1,0 +1,30 @@
+/**
+ * دور الملف: تعريف مسارات ETA Guardian في Express وربطها بطبقة الصلاحيات والتحقق والمتحكم.
+ * المدخلات: طلبات HTTP على /api/eta/*.
+ * المخرجات: Express Router جاهز للتسجيل في server.js.
+ */
+
+import { Router } from "express";
+import { rbacPlaceholder } from "../middlewares/rbacPlaceholder.js";
+import {
+  validateEtaErrorsQuery,
+  validateEtaReceiptsQuery,
+  validateEtaReceiptId,
+} from "../middlewares/etaValidator.js";
+import {
+  handleGetEtaErrors,
+  handleGetEtaReceipts,
+  handleDryRunFix,
+  handleResubmitReceipt,
+} from "../controllers/etaController.js";
+
+const router = Router();
+const viewerAccess = rbacPlaceholder(["CFO", "Admin", "BranchManager"]);
+const adminAccess = rbacPlaceholder(["CFO", "Admin"]);
+
+router.get("/api/eta/errors", viewerAccess, validateEtaErrorsQuery, handleGetEtaErrors);
+router.get("/api/eta/receipts", viewerAccess, validateEtaReceiptsQuery, handleGetEtaReceipts);
+router.post("/api/eta/dry-run-fix", viewerAccess, validateEtaReceiptId, handleDryRunFix);
+router.post("/api/eta/resubmit", adminAccess, validateEtaReceiptId, handleResubmitReceipt);
+
+export default router;

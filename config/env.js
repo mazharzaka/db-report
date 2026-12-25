@@ -51,3 +51,48 @@ export const dbConfig = {
     requestTimeout: requestTimeoutMs,
   },
 };
+
+const rawEtaServer = (process.env.ETA_DB_SERVER || "").trim();
+let etaServerHost = rawEtaServer;
+let etaInstanceName = (process.env.ETA_DB_INSTANCE || "SQL2014").trim();
+
+if (rawEtaServer.includes("\\")) {
+  const etaParts = rawEtaServer.split(/\\+/);
+  etaServerHost = etaParts[0];
+  etaInstanceName = etaParts[1] || etaInstanceName;
+}
+
+export const etaConfig = {
+  tokenUrl: (process.env.ETA_TOKEN_URL || "https://id.eta.gov.eg/connect/token").trim(),
+  baseUrl: (process.env.ETA_BASE_URL || "https://api.invoicing.eta.gov.eg").trim(),
+  clientId: (process.env.ETA_CLIENT_ID || "").trim(),
+  clientSecret: (process.env.ETA_CLIENT_SECRET || "").trim(),
+  posSerial: (process.env.ETA_POS_SERIAL || "").trim(),
+};
+
+const etaRequestTimeoutMs = Number(process.env.ETA_DB_REQUEST_TIMEOUT) || 25000;
+
+export const etaDbConfig = {
+  user: (process.env.ETA_DB_USER || "").trim(),
+  password: (process.env.ETA_DB_PASSWORD || "").trim(),
+  server: etaServerHost,
+  database: (process.env.ETA_DB_NAME || "ETA_WEB_Dream_park").trim(),
+  port: process.env.ETA_DB_PORT ? parseInt(process.env.ETA_DB_PORT, 10) : undefined,
+  requestTimeout: etaRequestTimeoutMs,
+  connectionTimeout: 15000,
+  pool: {
+    max: 15,
+    min: 0,
+    idleTimeoutMillis: 30000,
+    acquireTimeoutMillis: 10000,
+  },
+  options: {
+    ...(etaInstanceName ? { instanceName: etaInstanceName } : {}),
+    encrypt: process.env.ETA_DB_ENCRYPT === "true",
+    trustServerCertificate: process.env.ETA_DB_TRUST_SERVER_CERTIFICATE !== "false",
+    readOnlyIntent: true,
+    enableArithAbort: true,
+    rowCollectionOnDone: false,
+    requestTimeout: etaRequestTimeoutMs,
+  },
+};
