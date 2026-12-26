@@ -90,3 +90,48 @@ export function validateEtaReceiptsQuery(req, res, next) {
 
   return next();
 }
+
+export function validateEtaReceiptLookupQuery(req, res, next) {
+  const raw = req.query?.receiptNumber;
+  const receiptNumber = raw !== undefined && raw !== null ? String(raw).trim() : "";
+
+  if (!receiptNumber || receiptNumber.length > 120) {
+    return res.status(400).json({ error: "رقم الإيصال (receiptNumber) مطلوب ويجب أن يكون صالحاً." });
+  }
+
+  req.etaReceiptNumber = receiptNumber;
+  return next();
+}
+
+export function validateEtaBranchReconciliationQuery(req, res, next) {
+  const rawDate = req.query?.date;
+  if (rawDate !== undefined && String(rawDate).trim() !== "" && !isValidIsoDate(String(rawDate))) {
+    return res.status(400).json({ error: "صيغة التاريخ (date) غير صالحة. المتوقع YYYY-MM-DD." });
+  }
+  return next();
+}
+
+export function validateEtaAllReceiptsQuery(req, res, next) {
+  const { status, date, page, pageSize } = req.query;
+
+  if (status !== undefined && String(status).trim() !== "") {
+    const normalized = String(status).trim().toLowerCase();
+    if (!["all", "valid", "invalid"].includes(normalized)) {
+      return res.status(400).json({ error: "قيمة الحالة (status) يجب أن تكون all أو Valid أو Invalid." });
+    }
+  }
+  if (date !== undefined && String(date).trim() !== "" && !isValidIsoDate(String(date))) {
+    return res.status(400).json({ error: "صيغة التاريخ (date) غير صالحة. المتوقع YYYY-MM-DD." });
+  }
+  if (page !== undefined && (!/^\d+$/.test(String(page)) || Number(page) < 1)) {
+    return res.status(400).json({ error: "رقم الصفحة (page) غير صالح." });
+  }
+  if (
+    pageSize !== undefined &&
+    (!/^\d+$/.test(String(pageSize)) || Number(pageSize) < 1 || Number(pageSize) > 100)
+  ) {
+    return res.status(400).json({ error: "حجم الصفحة (pageSize) يجب أن يكون بين 1 و 100." });
+  }
+
+  return next();
+}

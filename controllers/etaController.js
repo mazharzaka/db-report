@@ -6,6 +6,11 @@
 
 import {
   getEtaErrors,
+  getResubmittedList,
+  lookupReceiptByNumber,
+  getBranchReconciliation,
+  getAllEtaReceipts,
+  exportInvalidReceiptsExcel,
   dryRunFixReceipt,
   resubmitSingleReceipt,
   searchLiveReceipts,
@@ -50,6 +55,78 @@ export async function handleResubmitReceipt(req, res, next) {
     const idStr = req.etaReceiptId || String(req.body?.id ?? "").trim();
     const { statusCode, body } = await resubmitSingleReceipt(idStr);
     return res.status(statusCode).json(body);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function handleGetResubmitted(_req, res, next) {
+  try {
+    const receipts = await getResubmittedList();
+    return res.status(200).json({ receipts });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function handleReceiptLookup(req, res, next) {
+  try {
+    const receiptNumber =
+      req.etaReceiptNumber || String(req.query?.receiptNumber ?? "").trim();
+    const result = await lookupReceiptByNumber(receiptNumber);
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function handleBranchReconciliation(req, res, next) {
+  try {
+    const date = req.query?.date ? String(req.query.date).trim() : undefined;
+    const result = await getBranchReconciliation(date);
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function handleGetAllEtaReceipts(req, res, next) {
+  try {
+    const rawStatus = req.query?.status ? String(req.query.status).trim().toLowerCase() : "all";
+    const status =
+      rawStatus === "valid" ? "Valid" : rawStatus === "invalid" ? "Invalid" : "all";
+    const date = req.query?.date ? String(req.query.date).trim() : null;
+    const page = req.query?.page ? Number(req.query.page) : 1;
+    const pageSize = req.query?.pageSize ? Number(req.query.pageSize) : 100;
+    const includeLocalErr =
+      String(req.query?.includeLocalErr ?? "").trim().toLowerCase() === "true";
+
+    const result = await getAllEtaReceipts({
+      status,
+      date,
+      page,
+      pageSize,
+      includeLocalErr,
+    });
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function handleExportInvalidExcel(req, res, next) {
+  try {
+    const date = req.query?.date ? String(req.query.date).trim() : undefined;
+    const includeLocalErr =
+      String(req.query?.includeLocalErr ?? "").trim().toLowerCase() === "true";
+    const { workbook, filename } = await exportInvalidReceiptsExcel(date, includeLocalErr);
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    await workbook.xlsx.write(res);
+    return res.end();
   } catch (err) {
     return next(err);
   }

@@ -34,6 +34,27 @@ export async function getResubmittedIds() {
   return ids;
 }
 
+export async function getResubmittedReceipts() {
+  const store = await readStore();
+  return Object.values(store).sort((a, b) =>
+    String(b?.resubmittedAt ?? "").localeCompare(String(a?.resubmittedAt ?? ""))
+  );
+}
+
+export async function getResubmittedByDocNo(docNoEta) {
+  const target = String(docNoEta ?? "").trim();
+  if (!target) return null;
+  const store = await readStore();
+  const matches = Object.values(store).filter(
+    (rec) => String(rec?.docNoEta ?? "").trim() === target
+  );
+  if (matches.length === 0) return null;
+  matches.sort((a, b) =>
+    String(b?.resubmittedAt ?? "").localeCompare(String(a?.resubmittedAt ?? ""))
+  );
+  return matches[0];
+}
+
 export async function recordResubmittedReceipt(record) {
   const store = await readStore();
   store[record.id] = record;
