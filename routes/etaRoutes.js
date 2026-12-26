@@ -18,6 +18,7 @@ import {
   handleGetEtaErrors,
   handleGetResubmitted,
   handleReceiptLookup,
+  handleGetEtaFilters,
   handleBranchReconciliation,
   handleGetAllEtaReceipts,
   handleExportInvalidExcel,
@@ -33,6 +34,7 @@ const adminAccess = rbacPlaceholder(["CFO", "Admin"]);
 router.get("/api/eta/errors", viewerAccess, validateEtaErrorsQuery, handleGetEtaErrors);
 router.get("/api/eta/resubmitted", viewerAccess, handleGetResubmitted);
 router.get("/api/eta/receipt-lookup", viewerAccess, validateEtaReceiptLookupQuery, handleReceiptLookup);
+router.get("/api/eta/filters", viewerAccess, handleGetEtaFilters);
 router.get("/api/eta/branch-reconciliation", viewerAccess, validateEtaBranchReconciliationQuery, handleBranchReconciliation);
 router.get("/api/eta/all-receipts", viewerAccess, validateEtaAllReceiptsQuery, handleGetAllEtaReceipts);
 router.get("/api/eta/export-invalid", viewerAccess, validateEtaBranchReconciliationQuery, handleExportInvalidExcel);

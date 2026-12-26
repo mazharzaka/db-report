@@ -105,8 +105,29 @@ export function validateEtaReceiptLookupQuery(req, res, next) {
 
 export function validateEtaBranchReconciliationQuery(req, res, next) {
   const rawDate = req.query?.date;
+  const rawFrom = req.query?.fromDate;
+  const rawTo = req.query?.toDate;
+  const rawBranch = req.query?.branchCode;
+
   if (rawDate !== undefined && String(rawDate).trim() !== "" && !isValidIsoDate(String(rawDate))) {
     return res.status(400).json({ error: "صيغة التاريخ (date) غير صالحة. المتوقع YYYY-MM-DD." });
+  }
+  if (rawFrom !== undefined && String(rawFrom).trim() !== "" && !isValidIsoDate(String(rawFrom))) {
+    return res.status(400).json({ error: "صيغة تاريخ البداية (fromDate) غير صالحة. المتوقع YYYY-MM-DD." });
+  }
+  if (rawTo !== undefined && String(rawTo).trim() !== "" && !isValidIsoDate(String(rawTo))) {
+    return res.status(400).json({ error: "صيغة تاريخ النهاية (toDate) غير صالحة. المتوقع YYYY-MM-DD." });
+  }
+  if (rawFrom && rawTo && String(rawFrom).trim() > String(rawTo).trim()) {
+    return res.status(400).json({ error: "تاريخ البداية يجب أن يكون قبل أو يساوي تاريخ النهاية." });
+  }
+  if (
+    rawBranch !== undefined &&
+    String(rawBranch).trim() !== "" &&
+    String(rawBranch).trim().toLowerCase() !== "all" &&
+    !/^\d+$/.test(String(rawBranch).trim())
+  ) {
+    return res.status(400).json({ error: "كود الفرع (branchCode) غير صالح." });
   }
   return next();
 }

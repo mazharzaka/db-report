@@ -8,6 +8,7 @@ import {
   getEtaErrors,
   getResubmittedList,
   lookupReceiptByNumber,
+  getEtaBranchFilters,
   getBranchReconciliation,
   getAllEtaReceipts,
   exportInvalidReceiptsExcel,
@@ -80,10 +81,22 @@ export async function handleReceiptLookup(req, res, next) {
   }
 }
 
+export async function handleGetEtaFilters(_req, res, next) {
+  try {
+    const result = await getEtaBranchFilters();
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
 export async function handleBranchReconciliation(req, res, next) {
   try {
     const date = req.query?.date ? String(req.query.date).trim() : undefined;
-    const result = await getBranchReconciliation(date);
+    const fromDate = req.query?.fromDate ? String(req.query.fromDate).trim() : undefined;
+    const toDate = req.query?.toDate ? String(req.query.toDate).trim() : undefined;
+    const branchCode = req.query?.branchCode ? String(req.query.branchCode).trim() : undefined;
+    const result = await getBranchReconciliation({ date, fromDate, toDate, branchCode });
     return res.status(200).json(result);
   } catch (err) {
     return next(err);

@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  X,
   XCircle,
 } from 'lucide-react';
 
@@ -32,6 +33,11 @@ interface LiveReceiptRow {
   errors: Array<{ code?: string; message?: string; error?: string }>;
 }
 
+interface BranchFilterOption {
+  branchCode: number;
+  branchName: string;
+}
+
 interface BranchReconRow {
   branchCode: number;
   branchName: string;
@@ -45,6 +51,15 @@ interface BranchReconRow {
 
 function getTodayYmd(): string {
   const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getYesterdayYmd(): string {
+  const now = new Date();
+  now.setDate(now.getDate() - 1);
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
@@ -143,10 +158,14 @@ export default function EtaReconciliationPage() {
   const [liveError, setLiveError] = useState<string | null>(null);
 
   // Branch reconciliation state
-  const [branchDate, setBranchDate] = useState<string>(getTodayYmd);
+  const [branchFromDate, setBranchFromDate] = useState<string>(getYesterdayYmd);
+  const [branchToDate, setBranchToDate] = useState<string>(getYesterdayYmd);
+  const [selectedBranchCode, setSelectedBranchCode] = useState<string>('all');
+  const [branchOptions, setBranchOptions] = useState<BranchFilterOption[]>([]);
   const [branches, setBranches] = useState<BranchReconRow[]>([]);
   const [loadingBranches, setLoadingBranches] = useState<boolean>(true);
   const [branchError, setBranchError] = useState<string | null>(null);
+  const [modalBranch, setModalBranch] = useState<BranchReconRow | null>(null);
 
   const loadLiveReceipts = useCallback(async () => {
     setLoadingLive(true);
@@ -190,12 +209,38 @@ export default function EtaReconciliationPage() {
     }
   }, [statusFilter, liveDate, includeLocalErr]);
 
+  const loadBranchFilters = useCallback(async () => {
+    try {
+      const res = await fetch('/api/eta/filters', { cache: 'no-store' });
+      const payload = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(payload?.branches)) {
+        setBranchOptions(payload.branches);
+      }
+    } catch {
+      // ignore filter load errors
+    }
+  }, []);
+
   const loadBranchReconciliation = useCallback(async () => {
-    if (!branchDate) return;
+    if (!branchFromDate || !branchToDate) return;
+    if (branchFromDate > branchToDate) {
+      setBranchError('تاريخ البداية يجب أن يكون قبل أو يساوي تاريخ النهاية.');
+      setBranches([]);
+      setLoadingBranches(false);
+      return;
+    }
+
     setLoadingBranches(true);
     setBranchError(null);
     try {
-      const params = new URLSearchParams({ date: branchDate });
+      const params = new URLSearchParams({
+        fromDate: branchFromDate,
+        toDate: branchToDate,
+      });
+      if (selectedBranchCode && selectedBranchCode !== 'all') {
+        params.set('branchCode', selectedBranchCode);
+      }
+
       const res = await fetch(`/api/eta/branch-reconciliation?${params.toString()}`, {
         cache: 'no-store',
       });
@@ -216,7 +261,11 @@ export default function EtaReconciliationPage() {
     } finally {
       setLoadingBranches(false);
     }
-  }, [branchDate]);
+  }, [branchFromDate, branchToDate, selectedBranchCode]);
+
+  useEffect(() => {
+    void loadBranchFilters();
+  }, [loadBranchFilters]);
 
   useEffect(() => {
     void loadLiveReceipts();
@@ -509,18 +558,83 @@ export default function EtaReconciliationPage() {
       ) : (
         <section className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 p-4 border-b border-slate-200 dark:border-zinc-800">
-            <label className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-zinc-400">
-              <span>تاريخ المطابقة</span>
-              <input
-                type="date"
-                value={branchDate}
-                onChange={(e) => setBranchDate(e.target.value)}
-                className="h-9 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 text-xs font-medium text-slate-800 dark:text-zinc-200 tabular-nums focus:outline-none focus:border-slate-400"
-              />
-            </label>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const y = getYesterdayYmd();
+                  setBranchFromDate(y);
+                  setBranchToDate(y);
+                }}
+                className={`h-9 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                  branchFromDate === getYesterdayYmd() && branchToDate === getYesterdayYmd()
+                    ? 'border-slate-900 bg-slate-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800'
+                }`}
+              >
+                أمس
+              </button>
 
-            <div className="text-xs text-slate-500 dark:text-zinc-400 font-mono tabular-nums">
-              إجمالي الفروع: {sortedBranches.length}
+              <button
+                type="button"
+                onClick={() => {
+                  const t = getTodayYmd();
+                  setBranchFromDate(t);
+                  setBranchToDate(t);
+                }}
+                className={`h-9 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                  branchFromDate === getTodayYmd() && branchToDate === getTodayYmd()
+                    ? 'border-slate-900 bg-slate-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800'
+                }`}
+              >
+                اليوم
+              </button>
+
+              <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-zinc-400">
+                <span>من</span>
+                <input
+                  type="date"
+                  value={branchFromDate}
+                  onChange={(e) => setBranchFromDate(e.target.value)}
+                  className="h-9 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 text-xs font-medium text-slate-800 dark:text-zinc-200 tabular-nums focus:outline-none focus:border-slate-400"
+                />
+              </label>
+
+              <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-zinc-400">
+                <span>إلى</span>
+                <input
+                  type="date"
+                  value={branchToDate}
+                  onChange={(e) => setBranchToDate(e.target.value)}
+                  className="h-9 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 text-xs font-medium text-slate-800 dark:text-zinc-200 tabular-nums focus:outline-none focus:border-slate-400"
+                />
+              </label>
+
+              <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-zinc-400">
+                <span>الفرع</span>
+                <select
+                  value={selectedBranchCode}
+                  onChange={(e) => setSelectedBranchCode(e.target.value)}
+                  className="h-9 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 text-xs font-medium text-slate-800 dark:text-zinc-200 focus:outline-none focus:border-slate-400"
+                >
+                  <option value="all">كل الفروع</option>
+                  {branchOptions.map((opt) => (
+                    <option key={opt.branchCode} value={String(opt.branchCode)}>
+                      {opt.branchName} ({opt.branchCode})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-zinc-400">
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 font-semibold text-emerald-800 dark:text-emerald-300">
+                المقبول والمرفوض من بورتال الضرائب مباشرة (ETA Live)
+              </span>
+              <span className="font-mono tabular-nums">
+                إجمالي الفروع: {sortedBranches.length}
+              </span>
             </div>
           </div>
 
@@ -578,7 +692,18 @@ export default function EtaReconciliationPage() {
                           {b.acceptedCount.toLocaleString('en-US')}
                         </td>
                         <td className="px-4 py-4 text-center font-mono font-semibold text-rose-700 dark:text-rose-400 tabular-nums">
-                          {b.rejectedCount.toLocaleString('en-US')}
+                          {b.rejectedCount > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => setModalBranch(b)}
+                              className="inline-flex items-center gap-1 rounded-md border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition-colors"
+                            >
+                              <span>{b.rejectedCount.toLocaleString('en-US')}</span>
+                              <span className="font-sans text-[11px] underline">تفاصيل</span>
+                            </button>
+                          ) : (
+                            b.rejectedCount.toLocaleString('en-US')
+                          )}
                         </td>
                         <td className="px-4 py-4 text-center font-mono font-semibold text-slate-800 dark:text-zinc-200 tabular-nums">
                           {b.diff.toLocaleString('en-US')}
@@ -593,7 +718,7 @@ export default function EtaReconciliationPage() {
                           >
                             {isOk
                               ? '✓ تمام'
-                              : `! ناقص ${Math.max(b.diff, b.rejectedCount)}`}
+                              : `! ناقص ${Math.max(Math.abs(b.diff), b.rejectedCount)}`}
                           </span>
                         </td>
                       </tr>
@@ -604,6 +729,53 @@ export default function EtaReconciliationPage() {
             </table>
           </div>
         </section>
+      )}
+
+      {/* Rejected Receipts Modal */}
+      {modalBranch && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setModalBranch(null)}
+        >
+          <div
+            className="w-full max-w-2xl rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800 pb-3">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-zinc-100">
+                  الإيصالات المرفوضة — {modalBranch.branchName} (كود {modalBranch.branchCode})
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-zinc-400">
+                  من {branchFromDate} إلى {branchToDate}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalBranch(null)}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="max-h-80 overflow-y-auto space-y-2">
+              {modalBranch.rejectedReceipts.map((rec, idx) => (
+                <div
+                  key={`${rec.docNoEta}-${idx}`}
+                  className="rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50/60 dark:bg-rose-950/20 p-3 space-y-1"
+                >
+                  <div className="font-mono text-xs font-bold text-slate-900 dark:text-zinc-100">
+                    {rec.docNoEta}
+                  </div>
+                  <div className="text-xs text-rose-800 dark:text-rose-300 break-words">
+                    {rec.reason}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
