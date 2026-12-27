@@ -241,35 +241,35 @@ export async function lookupReceiptByNumber(receiptNumber) {
 
   const localAccepted = accRow
     ? {
-        id: String(accRow.id ?? ""),
-        docNo: String(accRow.docNo ?? ""),
-        docNoEta: String(accRow.docNoEta ?? ""),
-        date: String(accRow.date ?? ""),
-        branchCode: accRow.branchCode !== null ? Number(accRow.branchCode) : null,
-        documentType: String(accRow.documentType ?? ""),
-        total: Number(accRow.total ?? 0),
-        vat: Number(accRow.vat ?? 0),
-        net: Number(accRow.net ?? 0),
-        uuid: String(accRow.uuid ?? ""),
-        details: String(accRow.details ?? "").trim(),
-      }
+      id: String(accRow.id ?? ""),
+      docNo: String(accRow.docNo ?? ""),
+      docNoEta: String(accRow.docNoEta ?? ""),
+      date: String(accRow.date ?? ""),
+      branchCode: accRow.branchCode !== null ? Number(accRow.branchCode) : null,
+      documentType: String(accRow.documentType ?? ""),
+      total: Number(accRow.total ?? 0),
+      vat: Number(accRow.vat ?? 0),
+      net: Number(accRow.net ?? 0),
+      uuid: String(accRow.uuid ?? ""),
+      details: String(accRow.details ?? "").trim(),
+    }
     : null;
 
   const localError = errRow
     ? {
-        id: String(errRow.id ?? ""),
-        docNoEta: String(errRow.docNoEta ?? ""),
-        date: String(errRow.date ?? ""),
-        branchCode: errRow.branchCode !== null ? Number(errRow.branchCode) : null,
-        documentType: String(errRow.documentType ?? ""),
-        total: Number(errRow.total ?? 0),
-        vat: Number(errRow.vat ?? 0),
-        net: Number(errRow.net ?? 0),
-        details: String(errRow.details ?? "").trim(),
-        uuid: String(errRow.uuid ?? ""),
-        submissionId: String(errRow.submissionId ?? ""),
-        attempts: Number(errRow.attempts ?? 1),
-      }
+      id: String(errRow.id ?? ""),
+      docNoEta: String(errRow.docNoEta ?? ""),
+      date: String(errRow.date ?? ""),
+      branchCode: errRow.branchCode !== null ? Number(errRow.branchCode) : null,
+      documentType: String(errRow.documentType ?? ""),
+      total: Number(errRow.total ?? 0),
+      vat: Number(errRow.vat ?? 0),
+      net: Number(errRow.net ?? 0),
+      details: String(errRow.details ?? "").trim(),
+      uuid: String(errRow.uuid ?? ""),
+      submissionId: String(errRow.submissionId ?? ""),
+      attempts: Number(errRow.attempts ?? 1),
+    }
     : null;
 
   let etaLiveStatus = null;
@@ -307,14 +307,14 @@ export async function lookupReceiptByNumber(receiptNumber) {
         httpStatus: etaRes.status,
         receipt: exactMatch
           ? {
-              receiptNumber: exactMatch.receiptNumber,
-              uuid: exactMatch.uuid,
-              submissionUuid: exactMatch.submissionUuid,
-              dateTimeIssued: exactMatch.dateTimeIssued,
-              totalAmount: exactMatch.totalAmount,
-              status: exactMatch.status,
-              posSerialNumber: exactMatch.posSerialNumber,
-            }
+            receiptNumber: exactMatch.receiptNumber,
+            uuid: exactMatch.uuid,
+            submissionUuid: exactMatch.submissionUuid,
+            dateTimeIssued: exactMatch.dateTimeIssued,
+            totalAmount: exactMatch.totalAmount,
+            status: exactMatch.status,
+            posSerialNumber: exactMatch.posSerialNumber,
+          }
           : null,
       };
     } else {
@@ -507,7 +507,7 @@ function toCairoDisplayDateTime(isoStr) {
 }
 
 /**
- * مطابقة الإيصالات على مستوى كل فرع لنطاق تاريخ محدد (POS_Post مقابل بورتال الضرائب المباشر ETA Live) بصف واحد فقط لكل فرع.
+ * مطابقة الإيصالات على مستوى كل فرع لنطاق تاريخ محدد (POS_Post مقابل dbo.receipts فقط) بصف واحد فقط لكل فرع.
  */
 export async function getBranchReconciliation(input = {}) {
   const opts = typeof input === "string" ? { date: input } : (input || {});
@@ -516,8 +516,6 @@ export async function getBranchReconciliation(input = {}) {
   const rawTo = opts.toDate || opts.date || rawFrom;
 
   const { startDate, endDate, endDateNextDay } = normalizeDateRange(rawFrom, rawTo);
-  const { dateTimeIssuedFrom } = toCairoUtcBounds(startDate);
-  const { dateTimeIssuedTo } = toCairoUtcBounds(endDate);
 
   const filterBranchCode =
     opts.branchCode !== undefined &&
@@ -527,15 +525,23 @@ export async function getBranchReconciliation(input = {}) {
       ? Number(opts.branchCode)
       : null;
 
-  const cacheKey = `branch-recon:${startDate}:${endDate}:${filterBranchCode ?? "all"}`;
+  const hasBranchFilter = filterBranchCode !== null && Number.isInteger(filterBranchCode);
+  const cacheKey = `branch-recon-sql:${startDate}:${endDate}:${filterBranchCode ?? "all"}`;
+
   return withLiveCacheAndDedup(cacheKey, async () => {
     const [etaPool, mainPool] = await Promise.all([getEtaPool(), getPool()]);
 
     const posReq = createRequest(mainPool);
     posReq.input("fromStart", sql.Date, startDate);
     posReq.input("toNextDay", sql.Date, endDateNextDay);
+    if (hasBranchFilter) posReq.input("branchCode", sql.Int, filterBranchCode);
 
-    const [posRes, pcPosRes] = await Promise.all([
+    const recReq = createEtaRequest(etaPool);
+    recReq.input("fromStart", sql.Date, startDate);
+    recReq.input("toNextDay", sql.Date, endDateNextDay);
+    if (hasBranchFilter) recReq.input("branchCode", sql.Int, filterBranchCode);
+
+    const [posRes, recRes, pcPosRes] = await Promise.all([
       posReq
         .query(`
           SELECT
@@ -551,200 +557,154 @@ export async function getBranchReconciliation(input = {}) {
           FROM dbo.POS_Post WITH (NOLOCK)
           WHERE Doc_Date >= @fromStart AND Doc_Date < @toNextDay
             AND (Void IS NULL OR Void <> 1)
+            ${hasBranchFilter ? "AND Branch_Code = @branchCode" : ""}
           ORDER BY Doc_Date DESC, Doc_NO DESC;
         `)
         .catch(() => ({ recordset: [] })),
+      recReq.query(`
+        SELECT DISTINCT
+          Branch_Code AS branchCode,
+          CONVERT(varchar(10), [Date], 23) AS docDate,
+          Doc_no AS docNo
+        FROM dbo.receipts WITH (NOLOCK)
+        WHERE [Date] >= @fromStart AND [Date] < @toNextDay
+          ${hasBranchFilter ? "AND Branch_Code = @branchCode" : ""};
+      `),
       createEtaRequest(etaPool).query(`
-        SELECT Branch_Code AS branchCode, pc_name AS pcName, posserial, stop
+        SELECT Branch_Code AS branchCode, pc_name AS pcName, stop
         FROM dbo.PC_Pos WITH (NOLOCK)
         ORDER BY CASE WHEN (stop = 0 OR stop IS NULL) THEN 0 ELSE 1 END, id ASC;
       `),
     ]);
 
-    // Sequential ETA calls to avoid triggering 429 rate limits
-    const etaAcceptedRaw = await fetchAllEtaAcceptedForRange(startDate, endDate);
-    const etaInvalidRes = await getInvalidSubmissionsFromEta({
-      fromDate: startDate,
-      toDate: endDate,
-      pageNo: 1,
-      pageSize: 50,
-    });
-
-  const nameByBranch = new Map();
-  const branchBySerial = new Map();
-  for (const r of pcPosRes.recordset || []) {
-    if (r.branchCode === null || r.branchCode === undefined) continue;
-    const code = Number(r.branchCode);
-    const name = cleanField(r.pcName);
-    const serial = cleanField(r.posserial).toUpperCase();
-    if (name && !nameByBranch.has(code)) {
-      nameByBranch.set(code, name);
-    }
-    if (serial && !branchBySerial.has(serial)) {
-      branchBySerial.set(serial, code);
-    }
-  }
-
-  const branchMap = new Map();
-  const getOrInit = (code) => {
-    const num = Number(code);
-    if (!branchMap.has(num)) {
-      branchMap.set(num, {
-        branchCode: num,
-        branchName: nameByBranch.get(num) || `فرع ${num}`,
-        posCount: 0,
-        acceptedCount: 0,
-        rejectedCount: 0,
-        diff: 0,
-        status: "ok",
-        rejectedReceipts: [],
-        problemReceipts: [],
-      });
-    }
-    return branchMap.get(num);
-  };
-
-  const posRows = posRes.recordset || [];
-  const posRowByKey = new Map();
-  for (const r of posRows) {
-    if (r.branchCode === null || r.branchCode === undefined) continue;
-    const bCode = Number(r.branchCode);
-    const entry = getOrInit(bCode);
-    entry.posCount += 1;
-    const key = `${bCode}::${cleanField(r.docDate)}::${cleanField(r.docNo)}`;
-    posRowByKey.set(key, r);
-  }
-
-  const acceptedKeys = new Set();
-  for (const r of etaAcceptedRaw) {
-    const branchCode = resolveEtaBranchCode(r, branchBySerial);
-    const bCode = branchCode ?? 0;
-    const entry = getOrInit(bCode);
-    if (branchCode === null) entry.branchName = "غير محدد";
-    entry.acceptedCount += 1;
-
-    const parsed = parseReceiptNumber(r.receiptNumber);
-    if (parsed.sequence !== null && parsed.date) {
-      acceptedKeys.add(`${bCode}::${parsed.date}::${parsed.sequence}`);
-    }
-  }
-
-  const seenInvalid = new Map();
-  for (const r of etaInvalidRes.receipts || []) {
-    const ts = String(r.dateTimeIssued || r.dateTimeReceived || "");
-    if (ts && (ts < dateTimeIssuedFrom || ts > dateTimeIssuedTo)) continue;
-    const key = cleanField(r.receiptNumber) || cleanField(r.uuid);
-    if (key && !seenInvalid.has(key)) {
-      seenInvalid.set(key, r);
-    }
-  }
-
-  const rejectedKeys = new Set();
-  for (const r of seenInvalid.values()) {
-    const branchCode = resolveEtaBranchCode(r, branchBySerial);
-    const bCode = branchCode ?? 0;
-    const entry = getOrInit(bCode);
-    if (branchCode === null) entry.branchName = "غير محدد";
-
-    const reasonText =
-      (r.errors || [])
-        .map((e) => (e?.code ? `[${e.code}] ${e.message || ""}` : e?.message || ""))
-        .filter(Boolean)
-        .join(" | ") || "مرفوض من الضرائب";
-
-    const receiptNum = cleanField(r.receiptNumber) || cleanField(r.uuid);
-    const parsed = parseReceiptNumber(receiptNum);
-    let matchedPos = null;
-    if (parsed.sequence !== null && parsed.date) {
-      const posKey = `${bCode}::${parsed.date}::${parsed.sequence}`;
-      rejectedKeys.add(posKey);
-      matchedPos = posRowByKey.get(posKey) || null;
-    }
-
-    entry.rejectedReceipts.push({
-      docNoEta: receiptNum,
-      reason: reasonText,
-    });
-
-    entry.problemReceipts.push({
-      docNo: parsed.sequence !== null ? String(parsed.sequence) : receiptNum,
-      receiptNumber: receiptNum,
-      date: toCairoDisplayDateTime(r.dateTimeIssued || r.dateTimeReceived),
-      totalAmount: Number(r.totalAmount ?? matchedPos?.totalAmount ?? 0),
-      netAmount: matchedPos ? Number(matchedPos.netAmount ?? 0) : null,
-      taxAmount: matchedPos ? Number(matchedPos.taxAmount ?? 0) : null,
-      cashier: matchedPos ? cleanField(matchedPos.cashier) || null : null,
-      terminal:
-        (matchedPos ? cleanField(matchedPos.terminal) : "") ||
-        cleanField(r.posSerialNumber) ||
-        null,
-      type: "rejected",
-      statusLabel: "مرفوض من الضرائب",
-      reason: reasonText,
-    });
-  }
-
-  for (const r of posRows) {
-    if (r.branchCode === null || r.branchCode === undefined) continue;
-    const bCode = Number(r.branchCode);
-    const posKey = `${bCode}::${cleanField(r.docDate)}::${cleanField(r.docNo)}`;
-    if (acceptedKeys.has(posKey) || rejectedKeys.has(posKey)) continue;
-
-    const entry = getOrInit(bCode);
-    const grossTotal = Number(r.totalAmount || r.netAmount || 0);
-    entry.problemReceipts.push({
-      docNo: cleanField(r.docNo),
-      receiptNumber: null,
-      date: r.invTime ? `${cleanField(r.docDate)} ${cleanField(r.invTime)}` : cleanField(r.docDate),
-      totalAmount: grossTotal,
-      netAmount: Number(r.netAmount ?? 0),
-      taxAmount: Number(r.taxAmount ?? 0),
-      cashier: cleanField(r.cashier) || null,
-      terminal: cleanField(r.terminal) || null,
-      type: "missing",
-      statusLabel: "لم يُرسل / غير موجود على البورتال",
-      reason: "الفاتورة موجودة في POS_Post ولم تصل لبورتال الضرائب",
-    });
-  }
-
-  let branches = Array.from(branchMap.values())
-    .map((entry) => {
-      entry.rejectedCount = entry.rejectedReceipts.length;
-      entry.diff = entry.posCount - entry.acceptedCount;
-      if (entry.rejectedCount > 0 || entry.diff > 0) {
-        entry.status = "missing";
-      } else if (entry.diff < 0) {
-        entry.status = "eta_extra";
-      } else {
-        entry.status = "ok";
+    const nameByBranch = new Map();
+    for (const r of pcPosRes.recordset || []) {
+      if (r.branchCode === null || r.branchCode === undefined) continue;
+      const code = Number(r.branchCode);
+      const name = cleanField(r.pcName);
+      if (name && !nameByBranch.has(code)) {
+        nameByBranch.set(code, name);
       }
+    }
 
-      entry.problemReceipts.sort((a, b) => {
-        if (a.type !== b.type) return a.type === "rejected" ? -1 : 1;
-        return String(b.date ?? "").localeCompare(String(a.date ?? ""));
+    const branchMap = new Map();
+    const getOrInit = (code) => {
+      const num = Number(code);
+      if (!branchMap.has(num)) {
+        branchMap.set(num, {
+          branchCode: num,
+          branchName: nameByBranch.get(num) || `فرع ${num}`,
+          posCount: 0,
+          acceptedCount: 0,
+          rejectedCount: 0,
+          diff: 0,
+          status: "ok",
+          rejectedReceipts: [],
+          missingReceipts: [],
+          problemReceipts: [],
+        });
+      }
+      return branchMap.get(num);
+    };
+
+    const dedupPosMap = new Map();
+    for (const r of posRes.recordset || []) {
+      if (r.branchCode === null || r.branchCode === undefined) continue;
+      const bCode = Number(r.branchCode);
+      const key = `${bCode}::${cleanField(r.docDate)}::${cleanField(r.docNo)}`;
+      if (!dedupPosMap.has(key)) {
+        dedupPosMap.set(key, r);
+        const entry = getOrInit(bCode);
+        entry.posCount += 1;
+      }
+    }
+
+    const acceptedKeys = new Set();
+    for (const r of recRes.recordset || []) {
+      if (r.branchCode === null || r.branchCode === undefined) continue;
+      const bCode = Number(r.branchCode);
+      const key = `${bCode}::${cleanField(r.docDate)}::${cleanField(r.docNo)}`;
+      if (!acceptedKeys.has(key)) {
+        acceptedKeys.add(key);
+        const entry = getOrInit(bCode);
+        entry.acceptedCount += 1;
+      }
+    }
+
+    for (const [posKey, r] of dedupPosMap.entries()) {
+      if (acceptedKeys.has(posKey)) continue;
+      const bCode = Number(r.branchCode);
+      const entry = getOrInit(bCode);
+      const dateStr = r.invTime
+        ? `${cleanField(r.docDate)} ${cleanField(r.invTime)}`
+        : cleanField(r.docDate);
+      const netAmount = Number(r.netAmount ?? 0);
+      const taxAmount = Number(r.taxAmount ?? 0);
+      const totalAmount = Number(r.totalAmount || r.netAmount || 0);
+      const cashier = cleanField(r.cashier) || null;
+      const terminal = cleanField(r.terminal) || null;
+      const docNo = cleanField(r.docNo);
+
+      entry.missingReceipts.push({
+        docNo,
+        date: dateStr,
+        netAmount,
+        taxAmount,
+        totalAmount,
+        cashier,
+        terminal,
       });
 
-      return entry;
-    })
-    .sort((a, b) => {
-      const rank = (s) => (s === "missing" ? 0 : s === "eta_extra" ? 1 : 2);
-      if (rank(a.status) !== rank(b.status)) return rank(a.status) - rank(b.status);
-      return (
-        b.rejectedCount - a.rejectedCount ||
-        Math.abs(b.diff) - Math.abs(a.diff) ||
-        a.branchCode - b.branchCode
-      );
-    });
+      entry.problemReceipts.push({
+        docNo,
+        receiptNumber: null,
+        date: dateStr,
+        totalAmount,
+        netAmount,
+        taxAmount,
+        cashier,
+        terminal,
+        type: "missing",
+        statusLabel: "لم يُرسل / غير موجود في dbo.receipts",
+        reason: "الفاتورة موجودة في POS_Post ولم تصل إلى dbo.receipts",
+      });
+    }
 
-  if (filterBranchCode !== null && Number.isInteger(filterBranchCode)) {
-    branches = branches.filter((b) => b.branchCode === filterBranchCode);
-  }
+    let branches = Array.from(branchMap.values())
+      .map((entry) => {
+        entry.diff = entry.posCount - entry.acceptedCount;
+        if (entry.diff === 0) {
+          entry.status = "ok";
+        } else if (entry.diff < 0) {
+          entry.status = "eta_extra";
+        } else {
+          entry.status = "missing";
+        }
 
-  const totalPos = branches.reduce((s, b) => s + b.posCount, 0);
-  const totalAccepted = branches.reduce((s, b) => s + b.acceptedCount, 0);
-  const totalRejected = branches.reduce((s, b) => s + b.rejectedCount, 0);
-  const duplicateBranchesFound =
-    branches.length - new Set(branches.map((b) => b.branchCode)).size;
+        entry.missingReceipts.sort((a, b) =>
+          String(b.date ?? "").localeCompare(String(a.date ?? ""))
+        );
+        entry.problemReceipts.sort((a, b) =>
+          String(b.date ?? "").localeCompare(String(a.date ?? ""))
+        );
+
+        return entry;
+      })
+      .sort((a, b) => {
+        const rank = (s) => (s === "missing" ? 0 : s === "eta_extra" ? 1 : 2);
+        if (rank(a.status) !== rank(b.status)) return rank(a.status) - rank(b.status);
+        return Math.abs(b.diff) - Math.abs(a.diff) || a.branchCode - b.branchCode;
+      });
+
+    if (hasBranchFilter) {
+      branches = branches.filter((b) => b.branchCode === filterBranchCode);
+    }
+
+    const totalPos = branches.reduce((s, b) => s + b.posCount, 0);
+    const totalAccepted = branches.reduce((s, b) => s + b.acceptedCount, 0);
+    const totalMissing = branches.reduce((s, b) => s + b.missingReceipts.length, 0);
+    const duplicateBranchesFound =
+      branches.length - new Set(branches.map((b) => b.branchCode)).size;
 
     return {
       date: startDate,
@@ -754,10 +714,11 @@ export async function getBranchReconciliation(input = {}) {
       meta: {
         fromDate: startDate,
         toDate: endDate,
-        source: "eta_live",
+        source: "local_sql",
         totalPos,
         totalAccepted,
-        totalRejected,
+        totalRejected: 0,
+        totalMissing,
         duplicateBranchesFound,
       },
     };
@@ -1833,62 +1794,62 @@ export async function getAllEtaReceipts({
         ? await getLocalUnresolvedErrorsForDate(cleanDate || getTodayDateString())
         : [];
 
-  let etaInvalid = invalidEtaRes.receipts || [];
-  if (cleanDate && etaInvalid.length > 0) {
-    const { dateTimeIssuedFrom, dateTimeIssuedTo } = toCairoUtcBounds(cleanDate);
-    etaInvalid = etaInvalid.filter((r) => {
-      const ts = String(r.dateTimeIssued || r.dateTimeReceived || "");
-      return ts >= dateTimeIssuedFrom && ts <= dateTimeIssuedTo;
+    let etaInvalid = invalidEtaRes.receipts || [];
+    if (cleanDate && etaInvalid.length > 0) {
+      const { dateTimeIssuedFrom, dateTimeIssuedTo } = toCairoUtcBounds(cleanDate);
+      etaInvalid = etaInvalid.filter((r) => {
+        const ts = String(r.dateTimeIssued || r.dateTimeReceived || "");
+        return ts >= dateTimeIssuedFrom && ts <= dateTimeIssuedTo;
+      });
+    }
+
+    const etaValid = (validRes.receipts || []).map((r) => ({ ...r, source: "eta_live" }));
+
+    const seenInvalidNumbers = new Set(
+      etaInvalid.map((r) => cleanField(r.receiptNumber)).filter(Boolean)
+    );
+    const mergedLocalErr = localErrList.filter(
+      (r) => !seenInvalidNumbers.has(cleanField(r.receiptNumber))
+    );
+
+    const combined = [...etaInvalid, ...mergedLocalErr, ...etaValid].sort((a, b) =>
+      String(b.dateTimeIssued ?? "").localeCompare(String(a.dateTimeIssued ?? ""))
+    );
+
+    let valid = 0;
+    let invalid = 0;
+    let other = 0;
+
+    const receipts = combined.map((r) => {
+      const st = String(r.status ?? "").trim();
+      const stLower = st.toLowerCase();
+      if (stLower === "valid") valid++;
+      else if (stLower === "invalid" || stLower === "rejected") invalid++;
+      else other++;
+
+      const parsedNum = parseReceiptNumber(r.receiptNumber);
+
+      return {
+        receiptNumber: String(r.receiptNumber ?? ""),
+        uuid: String(r.uuid ?? ""),
+        submissionUuid: String(r.submissionUuid ?? ""),
+        dateTimeIssued: String(r.dateTimeIssued ?? ""),
+        totalAmount: Number(r.totalAmount ?? 0),
+        status: st || "Unknown",
+        posSerialNumber: String(r.posSerialNumber ?? ""),
+        branchCode: r.branchCode ?? parsedNum.branchCode ?? null,
+        source: r.source || "eta_live",
+        errors: Array.isArray(r.errors) ? r.errors : r.errors ? [r.errors] : [],
+      };
     });
-  }
 
-  const etaValid = (validRes.receipts || []).map((r) => ({ ...r, source: "eta_live" }));
-
-  const seenInvalidNumbers = new Set(
-    etaInvalid.map((r) => cleanField(r.receiptNumber)).filter(Boolean)
-  );
-  const mergedLocalErr = localErrList.filter(
-    (r) => !seenInvalidNumbers.has(cleanField(r.receiptNumber))
-  );
-
-  const combined = [...etaInvalid, ...mergedLocalErr, ...etaValid].sort((a, b) =>
-    String(b.dateTimeIssued ?? "").localeCompare(String(a.dateTimeIssued ?? ""))
-  );
-
-  let valid = 0;
-  let invalid = 0;
-  let other = 0;
-
-  const receipts = combined.map((r) => {
-    const st = String(r.status ?? "").trim();
-    const stLower = st.toLowerCase();
-    if (stLower === "valid") valid++;
-    else if (stLower === "invalid" || stLower === "rejected") invalid++;
-    else other++;
-
-    const parsedNum = parseReceiptNumber(r.receiptNumber);
-
-    return {
-      receiptNumber: String(r.receiptNumber ?? ""),
-      uuid: String(r.uuid ?? ""),
-      submissionUuid: String(r.submissionUuid ?? ""),
-      dateTimeIssued: String(r.dateTimeIssued ?? ""),
-      totalAmount: Number(r.totalAmount ?? 0),
-      status: st || "Unknown",
-      posSerialNumber: String(r.posSerialNumber ?? ""),
-      branchCode: r.branchCode ?? parsedNum.branchCode ?? null,
-      source: r.source || "eta_live",
-      errors: Array.isArray(r.errors) ? r.errors : r.errors ? [r.errors] : [],
+    const metadata = {
+      validTotalCount: Number(validRes.metadata?.totalCount ?? etaValid.length),
+      invalidTotalCount: etaInvalid.length + mergedLocalErr.length,
+      totalPages: Number(validRes.metadata?.totalPages ?? 1),
+      pageNo: safePage,
+      pageSize: safePageSize,
     };
-  });
-
-  const metadata = {
-    validTotalCount: Number(validRes.metadata?.totalCount ?? etaValid.length),
-    invalidTotalCount: etaInvalid.length + mergedLocalErr.length,
-    totalPages: Number(validRes.metadata?.totalPages ?? 1),
-    pageNo: safePage,
-    pageSize: safePageSize,
-  };
 
     return {
       receipts,

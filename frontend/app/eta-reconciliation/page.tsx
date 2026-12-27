@@ -670,7 +670,7 @@ export default function EtaReconciliationPage() {
 
             <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-zinc-400">
               <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 font-semibold text-emerald-800 dark:text-emerald-300">
-                المقبول والمرفوض من بورتال الضرائب مباشرة (ETA Live)
+                المطابقة المباشرة: POS_Post مقابل dbo.receipts (SQL)
               </span>
               <span className="font-mono tabular-nums">
                 إجمالي الفروع: {sortedBranches.length}
@@ -691,8 +691,7 @@ export default function EtaReconciliationPage() {
                 <tr>
                   <th className="px-4 py-3.5">الفرع</th>
                   <th className="px-4 py-3.5 text-center">إيصالات الـ POS</th>
-                  <th className="px-4 py-3.5 text-center">المقبول (ETA)</th>
-                  <th className="px-4 py-3.5 text-center">المرفوض</th>
+                  <th className="px-4 py-3.5 text-center">المقبول (dbo.receipts)</th>
                   <th className="px-4 py-3.5 text-center">الفرق</th>
                   <th className="px-4 py-3.5">الحالة</th>
                 </tr>
@@ -701,7 +700,7 @@ export default function EtaReconciliationPage() {
                 {sortedBranches.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={6}
+                      colSpan={5}
                       className="px-4 py-12 text-center text-sm text-slate-500 dark:text-zinc-400"
                     >
                       {loadingBranches
@@ -759,25 +758,6 @@ export default function EtaReconciliationPage() {
                           <td className="px-4 py-4 text-center font-mono font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
                             {b.acceptedCount.toLocaleString('en-US')}
                           </td>
-                          <td
-                            className="px-4 py-4 text-center font-mono font-semibold text-rose-700 dark:text-rose-400 tabular-nums"
-                            onClick={(e) => {
-                              if (b.rejectedCount > 0) e.stopPropagation();
-                            }}
-                          >
-                            {b.rejectedCount > 0 ? (
-                              <button
-                                type="button"
-                                onClick={() => setModalBranch(b)}
-                                className="inline-flex items-center gap-1 rounded-md border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition-colors"
-                              >
-                                <span>{b.rejectedCount.toLocaleString('en-US')}</span>
-                                <span className="font-sans text-[11px] underline">تفاصيل</span>
-                              </button>
-                            ) : (
-                              b.rejectedCount.toLocaleString('en-US')
-                            )}
-                          </td>
                           <td className="px-4 py-4 text-center font-mono font-semibold text-slate-800 dark:text-zinc-200 tabular-nums">
                             {b.diff.toLocaleString('en-US')}
                           </td>
@@ -802,7 +782,7 @@ export default function EtaReconciliationPage() {
 
                         {isExpanded && problems.length > 0 && (
                           <tr className="bg-slate-50/70 dark:bg-zinc-950/50">
-                            <td colSpan={6} className="px-4 py-4">
+                            <td colSpan={5} className="px-4 py-4">
                               <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-3">
                                 {/* Summary Bar & Copy Actions */}
                                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-zinc-800 pb-3">
