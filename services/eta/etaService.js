@@ -20,6 +20,113 @@ import {
 
 let tokenCache = null;
 
+const LIVE_CACHE_TTL_MS = 60 * 1000;
+const ETA_FETCH_TIMEOUT_MS = 30 * 1000;
+const etaLiveCache = new Map();
+const etaInFlight = new Map();
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function parseRetryAfterMs(headerVal) {
+  if (!headerVal) return 0;
+  const seconds = Number(headerVal);
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.min(30000, Math.round(seconds * 1000));
+  }
+  const dateMs = Date.parse(headerVal);
+  if (!Number.isNaN(dateMs)) {
+    return Math.min(30000, Math.max(0, dateMs - Date.now()));
+  }
+  return 0;
+}
+
+function isRetryableNetworkError(err) {
+  const code = err?.cause?.code || err?.code || "";
+  const msg = `${String(err?.message ?? "")} ${String(err?.cause?.message ?? "")}`;
+  return (
+    err?.name === "AbortError" ||
+    code === "UND_ERR_CONNECT_TIMEOUT" ||
+    code === "UND_ERR_SOCKET" ||
+    code === "ECONNRESET" ||
+    code === "ETIMEDOUT" ||
+    msg.includes("UND_ERR_CONNECT_TIMEOUT") ||
+    msg.includes("UND_ERR_SOCKET") ||
+    msg.includes("other side closed") ||
+    msg.includes("ECONNRESET") ||
+    msg.includes("ETIMEDOUT")
+  );
+}
+
+/**
+ * استدعاء ETA API مع مهلة 30 ثانية وإعادة محاولة تلقائية (1s, 2s, 4s) عند 429 / 502-504 / انقطاع الشبكة.
+ */
+async function etaFetchWithRetry(url, options = {}, maxRetries = 3) {
+  const backoffs = [1000, 2000, 4000];
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ETA_FETCH_TIMEOUT_MS);
+
+    try {
+      const response = await fetch(url, {
+        ...options,
+        cache: "no-store",
+        signal: controller.signal,
+      });
+
+      const isRetryableStatus =
+        response.status === 429 ||
+        response.status === 502 ||
+        response.status === 503 ||
+        response.status === 504;
+
+      if (!isRetryableStatus || attempt === maxRetries) {
+        return response;
+      }
+
+      const retryAfterMs =
+        response.status === 429
+          ? parseRetryAfterMs(response.headers.get("retry-after"))
+          : 0;
+      const waitMs = Math.max(backoffs[attempt] ?? 4000, retryAfterMs);
+      await sleep(waitMs);
+    } catch (err) {
+      if (!isRetryableNetworkError(err) || attempt === maxRetries) {
+        throw err;
+      }
+      await sleep(backoffs[attempt] ?? 4000);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
+async function withLiveCacheAndDedup(cacheKey, fn) {
+  const cached = etaLiveCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+  if (etaInFlight.has(cacheKey)) {
+    return etaInFlight.get(cacheKey);
+  }
+
+  const promise = (async () => {
+    const value = await fn();
+    etaLiveCache.set(cacheKey, {
+      expiresAt: Date.now() + LIVE_CACHE_TTL_MS,
+      value,
+    });
+    return value;
+  })().finally(() => {
+    etaInFlight.delete(cacheKey);
+  });
+
+  etaInFlight.set(cacheKey, promise);
+  return promise;
+}
+
 function cleanField(val) {
   return String(val ?? "").replace(/[\r\n]+/g, "").trim();
 }
@@ -271,7 +378,7 @@ async function searchEtaReceiptsByCairoRange({ fromDate, toDate, pageNo = 1, pag
     PageSize: String(Math.min(100, Math.max(1, Number(pageSize) || 100))),
   });
 
-  const response = await fetch(
+  const response = await etaFetchWithRetry(
     `${etaConfig.baseUrl}/api/v1/receipts/search?${params.toString()}`,
     {
       method: "GET",
@@ -279,7 +386,6 @@ async function searchEtaReceiptsByCairoRange({ fromDate, toDate, pageNo = 1, pag
         Authorization: `Bearer ${token}`,
         Accept: "application/json",
       },
-      cache: "no-store",
     }
   );
 
@@ -314,17 +420,15 @@ async function fetchAllEtaAcceptedForRange(fromDate, toDate, maxPages = 25) {
     Math.max(1, Number(first.metadata?.totalPages ?? 1))
   );
 
-  for (let p = 2; p <= totalPages; p += 5) {
-    const batch = [];
-    for (let k = p; k < p + 5 && k <= totalPages; k++) {
-      batch.push(
-        searchEtaReceiptsByCairoRange({ fromDate, toDate, pageNo: k, pageSize: 100 })
-      );
-    }
-    const results = await Promise.all(batch);
-    for (const res of results) {
-      all.push(...(res.receipts || []));
-    }
+  for (let p = 2; p <= totalPages; p++) {
+    await sleep(300);
+    const res = await searchEtaReceiptsByCairoRange({
+      fromDate,
+      toDate,
+      pageNo: p,
+      pageSize: 100,
+    });
+    all.push(...(res.receipts || []));
   }
 
   const deduped = new Map();
@@ -394,6 +498,14 @@ export async function getEtaBranchFilters() {
   return { branches };
 }
 
+function toCairoDisplayDateTime(isoStr) {
+  if (!isoStr) return "";
+  const ms = Date.parse(String(isoStr));
+  if (Number.isNaN(ms)) return String(isoStr).slice(0, 19).replace("T", " ");
+  const cairo = new Date(ms + 2 * 60 * 60 * 1000);
+  return cairo.toISOString().slice(0, 19).replace("T", " ");
+}
+
 /**
  * مطابقة الإيصالات على مستوى كل فرع لنطاق تاريخ محدد (POS_Post مقابل بورتال الضرائب المباشر ETA Live) بصف واحد فقط لكل فرع.
  */
@@ -415,32 +527,48 @@ export async function getBranchReconciliation(input = {}) {
       ? Number(opts.branchCode)
       : null;
 
-  const [etaPool, mainPool] = await Promise.all([getEtaPool(), getPool()]);
+  const cacheKey = `branch-recon:${startDate}:${endDate}:${filterBranchCode ?? "all"}`;
+  return withLiveCacheAndDedup(cacheKey, async () => {
+    const [etaPool, mainPool] = await Promise.all([getEtaPool(), getPool()]);
 
-  const posReq = createRequest(mainPool);
-  posReq.input("fromStart", sql.Date, startDate);
-  posReq.input("toNextDay", sql.Date, endDateNextDay);
+    const posReq = createRequest(mainPool);
+    posReq.input("fromStart", sql.Date, startDate);
+    posReq.input("toNextDay", sql.Date, endDateNextDay);
 
-  const [posRes, pcPosRes, etaAcceptedRaw, etaInvalidRes] = await Promise.all([
-    posReq
-      .query(`
-        SELECT
-          Branch_Code AS branchCode,
-          COUNT(*) AS posCount
-        FROM dbo.POS_Post WITH (NOLOCK)
-        WHERE Doc_Date >= @fromStart AND Doc_Date < @toNextDay
-          AND (Void IS NULL OR Void <> 1)
-        GROUP BY Branch_Code;
-      `)
-      .catch(() => ({ recordset: [] })),
-    createEtaRequest(etaPool).query(`
-      SELECT Branch_Code AS branchCode, pc_name AS pcName, posserial, stop
-      FROM dbo.PC_Pos WITH (NOLOCK)
-      ORDER BY CASE WHEN (stop = 0 OR stop IS NULL) THEN 0 ELSE 1 END, id ASC;
-    `),
-    fetchAllEtaAcceptedForRange(startDate, endDate),
-    getInvalidSubmissionsFromEta({ fromDate: startDate, toDate: endDate, pageNo: 1, pageSize: 50 }),
-  ]);
+    const [posRes, pcPosRes] = await Promise.all([
+      posReq
+        .query(`
+          SELECT
+            Branch_Code AS branchCode,
+            Doc_NO AS docNo,
+            CONVERT(varchar(10), Doc_Date, 23) AS docDate,
+            CONVERT(varchar(8), Inv_Time, 108) AS invTime,
+            ISNULL(TotalInv, 0) AS netAmount,
+            ISNULL(Sels_Tax, 0) + ISNULL(serves_tax, 0) + ISNULL(ENTtax, 0) AS taxAmount,
+            ISNULL(NetOfInv, 0) AS totalAmount,
+            Mac_name AS terminal,
+            user_w AS cashier
+          FROM dbo.POS_Post WITH (NOLOCK)
+          WHERE Doc_Date >= @fromStart AND Doc_Date < @toNextDay
+            AND (Void IS NULL OR Void <> 1)
+          ORDER BY Doc_Date DESC, Doc_NO DESC;
+        `)
+        .catch(() => ({ recordset: [] })),
+      createEtaRequest(etaPool).query(`
+        SELECT Branch_Code AS branchCode, pc_name AS pcName, posserial, stop
+        FROM dbo.PC_Pos WITH (NOLOCK)
+        ORDER BY CASE WHEN (stop = 0 OR stop IS NULL) THEN 0 ELSE 1 END, id ASC;
+      `),
+    ]);
+
+    // Sequential ETA calls to avoid triggering 429 rate limits
+    const etaAcceptedRaw = await fetchAllEtaAcceptedForRange(startDate, endDate);
+    const etaInvalidRes = await getInvalidSubmissionsFromEta({
+      fromDate: startDate,
+      toDate: endDate,
+      pageNo: 1,
+      pageSize: 50,
+    });
 
   const nameByBranch = new Map();
   const branchBySerial = new Map();
@@ -470,22 +598,35 @@ export async function getBranchReconciliation(input = {}) {
         diff: 0,
         status: "ok",
         rejectedReceipts: [],
+        problemReceipts: [],
       });
     }
     return branchMap.get(num);
   };
 
-  for (const r of posRes.recordset || []) {
+  const posRows = posRes.recordset || [];
+  const posRowByKey = new Map();
+  for (const r of posRows) {
     if (r.branchCode === null || r.branchCode === undefined) continue;
-    const entry = getOrInit(r.branchCode);
-    entry.posCount += Number(r.posCount ?? 0);
+    const bCode = Number(r.branchCode);
+    const entry = getOrInit(bCode);
+    entry.posCount += 1;
+    const key = `${bCode}::${cleanField(r.docDate)}::${cleanField(r.docNo)}`;
+    posRowByKey.set(key, r);
   }
 
+  const acceptedKeys = new Set();
   for (const r of etaAcceptedRaw) {
     const branchCode = resolveEtaBranchCode(r, branchBySerial);
-    const entry = getOrInit(branchCode ?? 0);
+    const bCode = branchCode ?? 0;
+    const entry = getOrInit(bCode);
     if (branchCode === null) entry.branchName = "غير محدد";
     entry.acceptedCount += 1;
+
+    const parsed = parseReceiptNumber(r.receiptNumber);
+    if (parsed.sequence !== null && parsed.date) {
+      acceptedKeys.add(`${bCode}::${parsed.date}::${parsed.sequence}`);
+    }
   }
 
   const seenInvalid = new Map();
@@ -498,18 +639,71 @@ export async function getBranchReconciliation(input = {}) {
     }
   }
 
+  const rejectedKeys = new Set();
   for (const r of seenInvalid.values()) {
     const branchCode = resolveEtaBranchCode(r, branchBySerial);
-    const entry = getOrInit(branchCode ?? 0);
+    const bCode = branchCode ?? 0;
+    const entry = getOrInit(bCode);
     if (branchCode === null) entry.branchName = "غير محدد";
+
     const reasonText =
       (r.errors || [])
         .map((e) => (e?.code ? `[${e.code}] ${e.message || ""}` : e?.message || ""))
         .filter(Boolean)
         .join(" | ") || "مرفوض من الضرائب";
+
+    const receiptNum = cleanField(r.receiptNumber) || cleanField(r.uuid);
+    const parsed = parseReceiptNumber(receiptNum);
+    let matchedPos = null;
+    if (parsed.sequence !== null && parsed.date) {
+      const posKey = `${bCode}::${parsed.date}::${parsed.sequence}`;
+      rejectedKeys.add(posKey);
+      matchedPos = posRowByKey.get(posKey) || null;
+    }
+
     entry.rejectedReceipts.push({
-      docNoEta: cleanField(r.receiptNumber) || cleanField(r.uuid),
+      docNoEta: receiptNum,
       reason: reasonText,
+    });
+
+    entry.problemReceipts.push({
+      docNo: parsed.sequence !== null ? String(parsed.sequence) : receiptNum,
+      receiptNumber: receiptNum,
+      date: toCairoDisplayDateTime(r.dateTimeIssued || r.dateTimeReceived),
+      totalAmount: Number(r.totalAmount ?? matchedPos?.totalAmount ?? 0),
+      netAmount: matchedPos ? Number(matchedPos.netAmount ?? 0) : null,
+      taxAmount: matchedPos ? Number(matchedPos.taxAmount ?? 0) : null,
+      cashier: matchedPos ? cleanField(matchedPos.cashier) || null : null,
+      terminal:
+        (matchedPos ? cleanField(matchedPos.terminal) : "") ||
+        cleanField(r.posSerialNumber) ||
+        null,
+      type: "rejected",
+      statusLabel: "مرفوض من الضرائب",
+      reason: reasonText,
+    });
+  }
+
+  for (const r of posRows) {
+    if (r.branchCode === null || r.branchCode === undefined) continue;
+    const bCode = Number(r.branchCode);
+    const posKey = `${bCode}::${cleanField(r.docDate)}::${cleanField(r.docNo)}`;
+    if (acceptedKeys.has(posKey) || rejectedKeys.has(posKey)) continue;
+
+    const entry = getOrInit(bCode);
+    const grossTotal = Number(r.totalAmount || r.netAmount || 0);
+    entry.problemReceipts.push({
+      docNo: cleanField(r.docNo),
+      receiptNumber: null,
+      date: r.invTime ? `${cleanField(r.docDate)} ${cleanField(r.invTime)}` : cleanField(r.docDate),
+      totalAmount: grossTotal,
+      netAmount: Number(r.netAmount ?? 0),
+      taxAmount: Number(r.taxAmount ?? 0),
+      cashier: cleanField(r.cashier) || null,
+      terminal: cleanField(r.terminal) || null,
+      type: "missing",
+      statusLabel: "لم يُرسل / غير موجود على البورتال",
+      reason: "الفاتورة موجودة في POS_Post ولم تصل لبورتال الضرائب",
     });
   }
 
@@ -517,14 +711,24 @@ export async function getBranchReconciliation(input = {}) {
     .map((entry) => {
       entry.rejectedCount = entry.rejectedReceipts.length;
       entry.diff = entry.posCount - entry.acceptedCount;
-      entry.status =
-        entry.posCount === entry.acceptedCount && entry.rejectedCount === 0
-          ? "ok"
-          : "missing";
+      if (entry.rejectedCount > 0 || entry.diff > 0) {
+        entry.status = "missing";
+      } else if (entry.diff < 0) {
+        entry.status = "eta_extra";
+      } else {
+        entry.status = "ok";
+      }
+
+      entry.problemReceipts.sort((a, b) => {
+        if (a.type !== b.type) return a.type === "rejected" ? -1 : 1;
+        return String(b.date ?? "").localeCompare(String(a.date ?? ""));
+      });
+
       return entry;
     })
     .sort((a, b) => {
-      if (a.status !== b.status) return a.status === "missing" ? -1 : 1;
+      const rank = (s) => (s === "missing" ? 0 : s === "eta_extra" ? 1 : 2);
+      if (rank(a.status) !== rank(b.status)) return rank(a.status) - rank(b.status);
       return (
         b.rejectedCount - a.rejectedCount ||
         Math.abs(b.diff) - Math.abs(a.diff) ||
@@ -542,21 +746,22 @@ export async function getBranchReconciliation(input = {}) {
   const duplicateBranchesFound =
     branches.length - new Set(branches.map((b) => b.branchCode)).size;
 
-  return {
-    date: startDate,
-    fromDate: startDate,
-    toDate: endDate,
-    branches,
-    meta: {
+    return {
+      date: startDate,
       fromDate: startDate,
       toDate: endDate,
-      source: "eta_live",
-      totalPos,
-      totalAccepted,
-      totalRejected,
-      duplicateBranchesFound,
-    },
-  };
+      branches,
+      meta: {
+        fromDate: startDate,
+        toDate: endDate,
+        source: "eta_live",
+        totalPos,
+        totalAccepted,
+        totalRejected,
+        duplicateBranchesFound,
+      },
+    };
+  });
 }
 
 /**
@@ -1297,13 +1502,12 @@ export async function getSubmissionDetails(submissionUuid, pageNo = 1, pageSize 
     params.set("Status", status);
   }
   const url = `${etaConfig.baseUrl}/api/v1/receiptsubmissions/${encodeURIComponent(submissionUuid)}/details?${params.toString()}`;
-  const response = await fetch(url, {
+  const response = await etaFetchWithRetry(url, {
     method: "GET",
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: "application/json",
     },
-    cache: "no-store",
   });
 
   if (!response.ok) {
@@ -1363,7 +1567,7 @@ async function getInvalidSubmissionsFromEta({
     PageSize: String(Math.min(50, Math.max(1, Number(pageSize) || 50))),
   });
 
-  const response = await fetch(
+  const response = await etaFetchWithRetry(
     `${etaConfig.baseUrl}/api/v1/receiptsubmissions/recent?${params.toString()}`,
     {
       method: "GET",
@@ -1371,7 +1575,6 @@ async function getInvalidSubmissionsFromEta({
         Authorization: `Bearer ${token}`,
         Accept: "application/json",
       },
-      cache: "no-store",
     }
   );
 
@@ -1399,29 +1602,23 @@ async function getInvalidSubmissionsFromEta({
   }
 
   const allReceipts = [];
-  const chunkSize = 10;
-  for (let i = 0; i < subs.length; i += chunkSize) {
-    const chunk = subs.slice(i, i + chunkSize);
-    const detailsResults = await Promise.all(
-      chunk.map((s) => getSubmissionDetails(s.submissionUuid, 1, 20, "Invalid"))
-    );
-    for (let j = 0; j < chunk.length; j++) {
-      const sub = chunk[j];
-      const det = detailsResults[j];
-      for (const r of det.receipts || []) {
-        allReceipts.push({
-          receiptNumber: String(r.receiptNumber ?? ""),
-          uuid: String(r.uuid ?? ""),
-          submissionUuid: String(sub.submissionUuid ?? ""),
-          dateTimeIssued: String(r.dateTimeIssued ?? sub.dateTimeReceived ?? ""),
-          dateTimeReceived: String(sub.dateTimeReceived ?? ""),
-          totalAmount: Number(r.totalAmount ?? 0),
-          status: String(r.status ?? "Invalid"),
-          posSerialNumber: String(sub.posSerialNumber ?? ""),
-          source: "eta_live",
-          errors: normalizeEtaStepErrors(r.errors),
-        });
-      }
+  for (let i = 0; i < subs.length; i++) {
+    if (i > 0) await sleep(150);
+    const sub = subs[i];
+    const det = await getSubmissionDetails(sub.submissionUuid, 1, 20, "Invalid");
+    for (const r of det.receipts || []) {
+      allReceipts.push({
+        receiptNumber: String(r.receiptNumber ?? ""),
+        uuid: String(r.uuid ?? ""),
+        submissionUuid: String(sub.submissionUuid ?? ""),
+        dateTimeIssued: String(r.dateTimeIssued ?? sub.dateTimeReceived ?? ""),
+        dateTimeReceived: String(sub.dateTimeReceived ?? ""),
+        totalAmount: Number(r.totalAmount ?? 0),
+        status: String(r.status ?? "Invalid"),
+        posSerialNumber: String(sub.posSerialNumber ?? ""),
+        source: "eta_live",
+        errors: normalizeEtaStepErrors(r.errors),
+      });
     }
   }
 
@@ -1452,7 +1649,7 @@ async function searchEtaReceiptsByCairoDate({ date, pageNo = 1, pageSize = 100 }
     PageSize: String(Math.min(100, Math.max(1, Number(pageSize) || 100))),
   });
 
-  const response = await fetch(
+  const response = await etaFetchWithRetry(
     `${etaConfig.baseUrl}/api/v1/receipts/search?${params.toString()}`,
     {
       method: "GET",
@@ -1460,7 +1657,6 @@ async function searchEtaReceiptsByCairoDate({ date, pageNo = 1, pageSize = 100 }
         Authorization: `Bearer ${token}`,
         Accept: "application/json",
       },
-      cache: "no-store",
     }
   );
 
@@ -1568,7 +1764,7 @@ export async function getRecentReceiptsByStatus({
     params.set("Direction", "Submitted");
   }
 
-  const response = await fetch(
+  const response = await etaFetchWithRetry(
     `${etaConfig.baseUrl}/api/v1/receipts/recent?${params.toString()}`,
     {
       method: "GET",
@@ -1576,7 +1772,6 @@ export async function getRecentReceiptsByStatus({
         Authorization: `Bearer ${token}`,
         Accept: "application/json",
       },
-      cache: "no-store",
     }
   );
 
@@ -1618,22 +1813,25 @@ export async function getAllEtaReceipts({
   const cleanDate = date ? String(date).trim().slice(0, 10) : null;
   const shouldIncludeLocalErr = includeLocalErr === true;
 
-  const needValid = status === "all" || status === "Valid";
-  const needInvalid = status === "all" || status === "Invalid";
+  const cacheKey = `all-receipts:${status}:${cleanDate ?? "recent"}:${safePage}:${safePageSize}:${shouldIncludeLocalErr}`;
+  return withLiveCacheAndDedup(cacheKey, async () => {
+    const needValid = status === "all" || status === "Valid";
+    const needInvalid = status === "all" || status === "Invalid";
 
-  const [validRes, invalidEtaRes, localErrList] = await Promise.all([
-    needValid
+    const validRes = needValid
       ? cleanDate
-        ? searchEtaReceiptsByCairoDate({ date: cleanDate, pageNo: safePage, pageSize: safePageSize })
-        : getRecentReceiptsByStatus({ status: "Valid", pageNo: safePage, pageSize: safePageSize })
-      : Promise.resolve({ receipts: [], metadata: null }),
-    needInvalid
-      ? getInvalidSubmissionsFromEta({ date: cleanDate, pageNo: 1, pageSize: 50 })
-      : Promise.resolve({ receipts: [], totalSubmissions: 0 }),
-    needInvalid && shouldIncludeLocalErr
-      ? getLocalUnresolvedErrorsForDate(cleanDate || getTodayDateString())
-      : Promise.resolve([]),
-  ]);
+        ? await searchEtaReceiptsByCairoDate({ date: cleanDate, pageNo: safePage, pageSize: safePageSize })
+        : await getRecentReceiptsByStatus({ status: "Valid", pageNo: safePage, pageSize: safePageSize })
+      : { receipts: [], metadata: null };
+
+    const invalidEtaRes = needInvalid
+      ? await getInvalidSubmissionsFromEta({ date: cleanDate, pageNo: 1, pageSize: 50 })
+      : { receipts: [], totalSubmissions: 0 };
+
+    const localErrList =
+      needInvalid && shouldIncludeLocalErr
+        ? await getLocalUnresolvedErrorsForDate(cleanDate || getTodayDateString())
+        : [];
 
   let etaInvalid = invalidEtaRes.receipts || [];
   if (cleanDate && etaInvalid.length > 0) {
@@ -1692,16 +1890,17 @@ export async function getAllEtaReceipts({
     pageSize: safePageSize,
   };
 
-  return {
-    receipts,
-    counts: {
-      valid,
-      invalid,
-      other,
-      total: receipts.length,
-    },
-    metadata,
-  };
+    return {
+      receipts,
+      counts: {
+        valid,
+        invalid,
+        other,
+        total: receipts.length,
+      },
+      metadata,
+    };
+  });
 }
 
 /**

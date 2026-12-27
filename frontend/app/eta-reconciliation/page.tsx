@@ -6,6 +6,8 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
   Copy,
   Download,
   FileSpreadsheet,
@@ -38,6 +40,20 @@ interface BranchFilterOption {
   branchName: string;
 }
 
+interface ProblemReceiptItem {
+  docNo: string;
+  receiptNumber: string | null;
+  date: string;
+  totalAmount: number;
+  netAmount: number | null;
+  taxAmount: number | null;
+  cashier: string | null;
+  terminal: string | null;
+  type: 'rejected' | 'missing';
+  statusLabel: string;
+  reason: string;
+}
+
 interface BranchReconRow {
   branchCode: number;
   branchName: string;
@@ -45,8 +61,9 @@ interface BranchReconRow {
   acceptedCount: number;
   rejectedCount: number;
   diff: number;
-  status: 'ok' | 'missing';
+  status: 'ok' | 'missing' | 'eta_extra';
   rejectedReceipts: Array<{ docNoEta: string; reason: string }>;
+  problemReceipts?: ProblemReceiptItem[];
 }
 
 function getTodayYmd(): string {
@@ -165,7 +182,30 @@ export default function EtaReconciliationPage() {
   const [branches, setBranches] = useState<BranchReconRow[]>([]);
   const [loadingBranches, setLoadingBranches] = useState<boolean>(true);
   const [branchError, setBranchError] = useState<string | null>(null);
+  const [expandedBranchCode, setExpandedBranchCode] = useState<number | null>(null);
+  const [copiedBranchKey, setCopiedBranchKey] = useState<string | null>(null);
   const [modalBranch, setModalBranch] = useState<BranchReconRow | null>(null);
+
+  const handleCopyProblems = async (
+    branchCode: number,
+    mode: 'details' | 'ids',
+    items: ProblemReceiptItem[]
+  ) => {
+    const text =
+      mode === 'details'
+        ? items
+            .map((p) => `${p.docNo}\t${p.totalAmount.toFixed(2)}\t${p.reason}`)
+            .join('\n')
+        : items.map((p) => p.docNo).join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      const key = `${branchCode}-${mode}`;
+      setCopiedBranchKey(key);
+      setTimeout(() => setCopiedBranchKey(null), 1500);
+    } catch {
+      // clipboard unavailable
+    }
+  };
 
   const loadLiveReceipts = useCallback(async () => {
     setLoadingLive(true);
@@ -672,56 +712,219 @@ export default function EtaReconciliationPage() {
                 ) : (
                   sortedBranches.map((b) => {
                     const isOk = b.status === 'ok';
+                    const isExtra = b.status === 'eta_extra';
+                    const problems = Array.isArray(b.problemReceipts) ? b.problemReceipts : [];
+                    const isExpanded = expandedBranchCode === b.branchCode;
+                    const problemTotalValue = problems.reduce(
+                      (sum, item) => sum + Number(item.totalAmount ?? 0),
+                      0
+                    );
+
                     return (
-                      <tr
-                        key={b.branchCode}
-                        className="hover:bg-slate-50/70 dark:hover:bg-zinc-800/30 transition-colors"
-                      >
-                        <td className="px-4 py-4">
-                          <div className="font-semibold text-slate-900 dark:text-zinc-100">
-                            {b.branchName}
-                          </div>
-                          <div className="text-xs font-mono text-slate-500 dark:text-zinc-400 tabular-nums">
-                            كود {b.branchCode}
-                          </div>
-                        </td>
-                        <td className="px-4 py-4 text-center font-mono font-semibold text-slate-800 dark:text-zinc-200 tabular-nums">
-                          {b.posCount.toLocaleString('en-US')}
-                        </td>
-                        <td className="px-4 py-4 text-center font-mono font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                          {b.acceptedCount.toLocaleString('en-US')}
-                        </td>
-                        <td className="px-4 py-4 text-center font-mono font-semibold text-rose-700 dark:text-rose-400 tabular-nums">
-                          {b.rejectedCount > 0 ? (
-                            <button
-                              type="button"
-                              onClick={() => setModalBranch(b)}
-                              className="inline-flex items-center gap-1 rounded-md border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition-colors"
-                            >
-                              <span>{b.rejectedCount.toLocaleString('en-US')}</span>
-                              <span className="font-sans text-[11px] underline">تفاصيل</span>
-                            </button>
-                          ) : (
-                            b.rejectedCount.toLocaleString('en-US')
-                          )}
-                        </td>
-                        <td className="px-4 py-4 text-center font-mono font-semibold text-slate-800 dark:text-zinc-200 tabular-nums">
-                          {b.diff.toLocaleString('en-US')}
-                        </td>
-                        <td className="px-4 py-4">
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-semibold ${
-                              isOk
-                                ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-400'
-                                : 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300'
-                            }`}
+                      <React.Fragment key={b.branchCode}>
+                        <tr
+                          onClick={() =>
+                            problems.length > 0 &&
+                            setExpandedBranchCode((prev) =>
+                              prev === b.branchCode ? null : b.branchCode
+                            )
+                          }
+                          className={`transition-colors ${
+                            problems.length > 0
+                              ? 'cursor-pointer hover:bg-slate-50/80 dark:hover:bg-zinc-800/40'
+                              : 'hover:bg-slate-50/50 dark:hover:bg-zinc-800/20'
+                          }`}
+                        >
+                          <td className="px-4 py-4">
+                            <div className="flex items-center gap-2">
+                              {problems.length > 0 &&
+                                (isExpanded ? (
+                                  <ChevronDown className="h-4 w-4 text-slate-400 shrink-0" />
+                                ) : (
+                                  <ChevronLeft className="h-4 w-4 text-slate-400 shrink-0" />
+                                ))}
+                              <div>
+                                <div className="font-semibold text-slate-900 dark:text-zinc-100">
+                                  {b.branchName}
+                                </div>
+                                <div className="text-xs font-mono text-slate-500 dark:text-zinc-400 tabular-nums">
+                                  كود {b.branchCode}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-4 text-center font-mono font-semibold text-slate-800 dark:text-zinc-200 tabular-nums">
+                            {b.posCount.toLocaleString('en-US')}
+                          </td>
+                          <td className="px-4 py-4 text-center font-mono font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                            {b.acceptedCount.toLocaleString('en-US')}
+                          </td>
+                          <td
+                            className="px-4 py-4 text-center font-mono font-semibold text-rose-700 dark:text-rose-400 tabular-nums"
+                            onClick={(e) => {
+                              if (b.rejectedCount > 0) e.stopPropagation();
+                            }}
                           >
-                            {isOk
-                              ? '✓ تمام'
-                              : `! ناقص ${Math.max(Math.abs(b.diff), b.rejectedCount)}`}
-                          </span>
-                        </td>
-                      </tr>
+                            {b.rejectedCount > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => setModalBranch(b)}
+                                className="inline-flex items-center gap-1 rounded-md border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition-colors"
+                              >
+                                <span>{b.rejectedCount.toLocaleString('en-US')}</span>
+                                <span className="font-sans text-[11px] underline">تفاصيل</span>
+                              </button>
+                            ) : (
+                              b.rejectedCount.toLocaleString('en-US')
+                            )}
+                          </td>
+                          <td className="px-4 py-4 text-center font-mono font-semibold text-slate-800 dark:text-zinc-200 tabular-nums">
+                            {b.diff.toLocaleString('en-US')}
+                          </td>
+                          <td className="px-4 py-4">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-semibold ${
+                                isOk
+                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-400'
+                                  : isExtra
+                                    ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300'
+                                    : 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300'
+                              }`}
+                            >
+                              {isOk
+                                ? '✓ تمام'
+                                : isExtra
+                                  ? `+ زيادة ETA (${Math.abs(b.diff)})`
+                                  : `! ناقص ${Math.max(Math.abs(b.diff), b.rejectedCount)}`}
+                            </span>
+                          </td>
+                        </tr>
+
+                        {isExpanded && problems.length > 0 && (
+                          <tr className="bg-slate-50/70 dark:bg-zinc-950/50">
+                            <td colSpan={6} className="px-4 py-4">
+                              <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-3">
+                                {/* Summary Bar & Copy Actions */}
+                                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-zinc-800 pb-3">
+                                  <div className="flex flex-wrap items-center gap-4 text-xs">
+                                    <span className="text-slate-600 dark:text-zinc-300">
+                                      إجمالي عدد الشيكات المعلّقة:{' '}
+                                      <strong className="font-mono text-slate-900 dark:text-zinc-100 tabular-nums">
+                                        {problems.length.toLocaleString('en-US')}
+                                      </strong>
+                                    </span>
+                                    <span className="text-slate-600 dark:text-zinc-300">
+                                      إجمالي قيمتها بالجنيه:{' '}
+                                      <strong className="font-mono text-slate-900 dark:text-zinc-100 tabular-nums">
+                                        {formatEgp(problemTotalValue)} ج.م
+                                      </strong>
+                                    </span>
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleCopyProblems(
+                                          b.branchCode,
+                                          'details',
+                                          problems
+                                        )
+                                      }
+                                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 text-xs font-semibold text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 transition-colors"
+                                    >
+                                      {copiedBranchKey === `${b.branchCode}-details` ? (
+                                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                      ) : (
+                                        <Copy className="h-3.5 w-3.5" />
+                                      )}
+                                      <span>نسخ التفاصيل</span>
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleCopyProblems(
+                                          b.branchCode,
+                                          'ids',
+                                          problems
+                                        )
+                                      }
+                                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 text-xs font-semibold text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 transition-colors"
+                                    >
+                                      {copiedBranchKey === `${b.branchCode}-ids` ? (
+                                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                      ) : (
+                                        <Copy className="h-3.5 w-3.5" />
+                                      )}
+                                      <span>نسخ أرقام الإيصالات</span>
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {/* Dense Problem Receipts Table */}
+                                <div className="overflow-x-auto">
+                                  <table className="w-full text-right text-xs">
+                                    <thead className="bg-slate-50 dark:bg-zinc-950/60 text-slate-500 dark:text-zinc-400 border-b border-slate-200 dark:border-zinc-800">
+                                      <tr>
+                                        <th className="px-3 py-2.5">رقم الـ POS (Doc_NO)</th>
+                                        <th className="px-3 py-2.5">التاريخ والوقت</th>
+                                        <th className="px-3 py-2.5 text-left">الصافي</th>
+                                        <th className="px-3 py-2.5 text-left">الضريبة</th>
+                                        <th className="px-3 py-2.5 text-left">الإجمالي</th>
+                                        <th className="px-3 py-2.5">الكاشير/الجهاز</th>
+                                        <th className="px-3 py-2.5">الحالة</th>
+                                        <th className="px-3 py-2.5">سبب الرفض / الملاحظة</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/80">
+                                      {problems.map((p, idx) => (
+                                        <tr
+                                          key={`${p.docNo}-${p.date}-${idx}`}
+                                          className="hover:bg-slate-50/70 dark:hover:bg-zinc-800/30"
+                                        >
+                                          <td className="px-3 py-2.5 font-mono font-semibold text-slate-900 dark:text-zinc-100 tabular-nums">
+                                            {p.docNo || '—'}
+                                          </td>
+                                          <td className="px-3 py-2.5 font-mono text-slate-700 dark:text-zinc-300 tabular-nums whitespace-nowrap">
+                                            {p.date || '—'}
+                                          </td>
+                                          <td className="px-3 py-2.5 text-left font-mono text-slate-700 dark:text-zinc-300 tabular-nums">
+                                            {p.netAmount !== null ? formatEgp(p.netAmount) : '—'}
+                                          </td>
+                                          <td className="px-3 py-2.5 text-left font-mono text-slate-700 dark:text-zinc-300 tabular-nums">
+                                            {p.taxAmount !== null ? formatEgp(p.taxAmount) : '—'}
+                                          </td>
+                                          <td className="px-3 py-2.5 text-left font-mono font-semibold text-slate-900 dark:text-zinc-100 tabular-nums">
+                                            {formatEgp(p.totalAmount)}
+                                          </td>
+                                          <td className="px-3 py-2.5 text-slate-600 dark:text-zinc-300">
+                                            {[p.cashier, p.terminal].filter(Boolean).join(' / ') || '—'}
+                                          </td>
+                                          <td className="px-3 py-2.5 whitespace-nowrap">
+                                            <span
+                                              className={`inline-flex rounded border px-2 py-0.5 text-[11px] font-semibold ${
+                                                p.type === 'rejected'
+                                                  ? 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300'
+                                                  : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300'
+                                              }`}
+                                            >
+                                              {p.statusLabel}
+                                            </span>
+                                          </td>
+                                          <td className="px-3 py-2.5 text-slate-700 dark:text-zinc-300 max-w-xs break-words">
+                                            {p.reason}
+                                          </td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
                     );
                   })
                 )}
