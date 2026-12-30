@@ -14,6 +14,8 @@ import { compressionMiddleware } from "./middlewares/compression.js";
 import { errorHandler } from "./middlewares/errorHandler.js";
 import reportRoutes from "./routes/reportRoutes.js";
 import etaRoutes from "./routes/etaRoutes.js";
+import { getStep2PortalAudit } from "./services/eta/etaService.js";
+import { readStep2DayCache, writeSyncMeta } from "./services/eta/step2Cache.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -49,7 +51,81 @@ app.get(["/reports/*", "/reports", "/reports/caravans"], (_req, res) => {
 // 4. Centralized Error Handler
 app.use(errorHandler);
 
-// 5. Start Server (Supports Standalone TCP & Windows IIS / iisnode Named Pipe)
+// 5. Lightweight Hourly Read-Only Step 2 Background Sync
+const STEP2_SYNC_STARTUP_DELAY_MS = 60_000;
+const STEP2_SYNC_INTERVAL_MS = 60 * 60 * 1000;
+let isSyncRunning = false;
+
+function getLast4CairoDates() {
+  const cairoNowMs = Date.now() + 2 * 60 * 60 * 1000;
+  const dates = [];
+  for (let offset = 0; offset < 4; offset++) {
+    const dt = new Date(cairoNowMs - offset * 24 * 60 * 60 * 1000);
+    dates.push(dt.toISOString().slice(0, 10));
+  }
+  return dates;
+}
+
+async function runStep2HourlySync() {
+  if (isSyncRunning) return;
+  isSyncRunning = true;
+  let hadUpstreamError = false;
+  let lastError = null;
+
+  try {
+    writeSyncMeta({ isRunning: true });
+    const dates = getLast4CairoDates();
+    let madeCall = false;
+
+    for (const date of dates) {
+      const existing = readStep2DayCache(date);
+      if (existing?.status === "LOCKED") {
+        continue;
+      }
+      if (madeCall) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
+      madeCall = true;
+      try {
+        const res = await getStep2PortalAudit({
+          date,
+          force: true,
+          fromBackgroundSync: true,
+        });
+        if (res?.meta?.etaUpstreamError) {
+          hadUpstreamError = true;
+          lastError = res.meta.etaUpstreamError.message || "ETA unreachable";
+        }
+      } catch (err) {
+        hadUpstreamError = true;
+        lastError = err instanceof Error ? err.message : String(err);
+      }
+    }
+  } finally {
+    isSyncRunning = false;
+    try {
+      writeSyncMeta({
+        lastSyncRunAt: new Date().toISOString(),
+        syncStatus: hadUpstreamError ? "ETA_UNREACHABLE" : "OK",
+        isRunning: false,
+        lastError,
+      });
+    } catch (metaErr) {
+      console.warn(`[Step2 Sync] Failed to write sync-meta.json: ${metaErr.message}`);
+    }
+  }
+}
+
+function startStep2BackgroundSync() {
+  setTimeout(() => {
+    void runStep2HourlySync();
+    setInterval(() => {
+      void runStep2HourlySync();
+    }, STEP2_SYNC_INTERVAL_MS);
+  }, STEP2_SYNC_STARTUP_DELAY_MS);
+}
+
+// 6. Start Server (Supports Standalone TCP & Windows IIS / iisnode Named Pipe)
 const PORT = env.port;
 const isNamedPipe =
   typeof PORT === "string" &&
@@ -63,6 +139,7 @@ async function onServerListening(modeLabel) {
   } catch (err) {
     console.warn(`[Startup Warning] Initial DB connection check: ${err.message}`);
   }
+  startStep2BackgroundSync();
 }
 
 if (isNamedPipe) {

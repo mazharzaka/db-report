@@ -10,6 +10,9 @@ import {
   lookupReceiptByNumber,
   getEtaBranchFilters,
   getBranchReconciliation,
+  checkBeforeRetry,
+  safeRetryMissingReceipts,
+  getStep2PortalAudit,
   getAllEtaReceipts,
   exportInvalidReceiptsExcel,
   dryRunFixReceipt,
@@ -100,6 +103,66 @@ export async function handleBranchReconciliation(req, res, next) {
     return res.status(200).json(result);
   } catch (err) {
     return next(err);
+  }
+}
+
+export async function handleCheckBeforeRetry(req, res, next) {
+  try {
+    const { branchCode, fromDate, toDate } = req.body || {};
+    const result = await checkBeforeRetry({ branchCode, fromDate, toDate });
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function handleSafeRetry(req, res, next) {
+  try {
+    const { branchCode, fromDate, toDate, docNos, dryRun } = req.body || {};
+    const result = await safeRetryMissingReceipts({
+      branchCode,
+      fromDate,
+      toDate,
+      docNos,
+      dryRun: dryRun !== false,
+    });
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function handleStep2PortalAudit(req, res) {
+  const reqStartMs = Date.now();
+  const date = req.query?.date ? String(req.query.date).trim() : null;
+  const branchCode = req.query?.branchCode ? String(req.query.branchCode).trim() : null;
+  const uuids = req.query?.uuids ? String(req.query.uuids).trim() : null;
+  const force =
+    req.query?.force === "1" || String(req.query?.force ?? "").trim().toLowerCase() === "true";
+  const ack =
+    req.query?.ack === "1" || String(req.query?.ack ?? "").trim().toLowerCase() === "true";
+  try {
+    const result = await getStep2PortalAudit({ date, branchCode, uuids, force, ack });
+    const durationMs = Date.now() - reqStartMs;
+    const upErr = result?.meta?.etaUpstreamError;
+    const cacheHit = result?.meta?.cache?.hit ?? false;
+    console.info(
+      `[step2-audit] date=${date || "default"} cacheHit=${cacheHit} force=${force} ack=${ack} uuids=${uuids ? uuids.split(",").filter(Boolean).length : 0} durationMs=${durationMs} etaUpstreamError=${upErr ? `${upErr.endpoint}:${upErr.status}` : "none"}`
+    );
+    return res.status(200).json(result);
+  } catch (err) {
+    console.error(
+      `[step2-audit] FAILED date=${date || "default"} durationMs=${Date.now() - reqStartMs}`,
+      err?.message || err
+    );
+    const statusCode =
+      Number(err?.statusCode) >= 400 && Number(err?.statusCode) < 600
+        ? Number(err.statusCode)
+        : 500;
+    return res.status(statusCode).json({
+      error: "STEP2_AUDIT_FAILED",
+      message: err instanceof Error ? err.message : "تعذر تنفيذ فحص البورتال (الخطوة 2).",
+    });
   }
 }
 

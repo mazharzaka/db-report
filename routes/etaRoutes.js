@@ -20,6 +20,9 @@ import {
   handleReceiptLookup,
   handleGetEtaFilters,
   handleBranchReconciliation,
+  handleCheckBeforeRetry,
+  handleSafeRetry,
+  handleStep2PortalAudit,
   handleGetAllEtaReceipts,
   handleExportInvalidExcel,
   handleGetEtaReceipts,
@@ -41,5 +44,8 @@ router.get("/api/eta/export-invalid", viewerAccess, validateEtaBranchReconciliat
 router.get("/api/eta/receipts", viewerAccess, validateEtaReceiptsQuery, handleGetEtaReceipts);
 router.post("/api/eta/dry-run-fix", viewerAccess, validateEtaReceiptId, handleDryRunFix);
 router.post("/api/eta/resubmit", adminAccess, validateEtaReceiptId, handleResubmitReceipt);
+router.post("/api/eta-reconciliation/check-before-retry", viewerAccess, handleCheckBeforeRetry);
+router.post("/api/eta-reconciliation/safe-retry", adminAccess, handleSafeRetry);
+router.get("/api/eta-reconciliation/step2-audit", viewerAccess, validateEtaBranchReconciliationQuery, handleStep2PortalAudit);
 
 export default router;

@@ -17,13 +17,43 @@ import {
   getResubmittedByDocNo,
   recordResubmittedReceipt,
 } from "./etaResubmitStore.js";
+import {
+  readStep2DayCache,
+  saveStep2DayResult,
+  acknowledgeStep2DayUpdate,
+  mergeTargetedRecheckIntoCache,
+  readSyncMeta,
+} from "./step2Cache.js";
 
 let tokenCache = null;
 
 const LIVE_CACHE_TTL_MS = 60 * 1000;
+const STEP2_VALID_UUID_CACHE_TTL_MS = 15 * 60 * 1000;
 const ETA_FETCH_TIMEOUT_MS = 30 * 1000;
 const etaLiveCache = new Map();
 const etaInFlight = new Map();
+const step2ValidUuidCache = new Map(); // lowercase uuid -> { receipt, expiresAt }
+
+function getCachedValidReceipt(uuid) {
+  const key = cleanField(uuid).toLowerCase();
+  if (!key) return null;
+  const entry = step2ValidUuidCache.get(key);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    step2ValidUuidCache.delete(key);
+    return null;
+  }
+  return entry.receipt;
+}
+
+function setCachedValidReceipt(uuid, receipt) {
+  const key = cleanField(uuid).toLowerCase();
+  if (!key || !receipt) return;
+  step2ValidUuidCache.set(key, {
+    receipt,
+    expiresAt: Date.now() + STEP2_VALID_UUID_CACHE_TTL_MS,
+  });
+}
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -62,12 +92,12 @@ function isRetryableNetworkError(err) {
 /**
  * استدعاء ETA API مع مهلة 30 ثانية وإعادة محاولة تلقائية (1s, 2s, 4s) عند 429 / 502-504 / انقطاع الشبكة.
  */
-async function etaFetchWithRetry(url, options = {}, maxRetries = 3) {
+async function etaFetchWithRetry(url, options = {}, maxRetries = 3, timeoutMs = ETA_FETCH_TIMEOUT_MS) {
   const backoffs = [1000, 2000, 4000];
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), ETA_FETCH_TIMEOUT_MS);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
       const response = await fetch(url, {
@@ -103,7 +133,7 @@ async function etaFetchWithRetry(url, options = {}, maxRetries = 3) {
   }
 }
 
-async function withLiveCacheAndDedup(cacheKey, fn) {
+async function withLiveCacheAndDedup(cacheKey, fn, { skipCacheIf } = {}) {
   const cached = etaLiveCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     return cached.value;
@@ -114,10 +144,12 @@ async function withLiveCacheAndDedup(cacheKey, fn) {
 
   const promise = (async () => {
     const value = await fn();
-    etaLiveCache.set(cacheKey, {
-      expiresAt: Date.now() + LIVE_CACHE_TTL_MS,
-      value,
-    });
+    if (!skipCacheIf || !skipCacheIf(value)) {
+      etaLiveCache.set(cacheKey, {
+        expiresAt: Date.now() + LIVE_CACHE_TTL_MS,
+        value,
+      });
+    }
     return value;
   })().finally(() => {
     etaInFlight.delete(cacheKey);
@@ -453,18 +485,65 @@ function resolveEtaBranchCode(receipt, branchBySerial) {
   return null;
 }
 
+const ZERO_RECEIPT_2026_BRANCH_CODES = new Set([14, 1004, 1027]);
+
+function formatBranchDisplayName(aname, ename) {
+  const a = cleanField(aname);
+  const e = cleanField(ename);
+  if (a && e && a !== e && /[\u0600-\u06FF]/.test(a) && !/[\u0600-\u06FF]/.test(e)) {
+    return `${e} (${a})`;
+  }
+  return a || e;
+}
+
+async function buildBranchNameMap(mainPool, etaPool) {
+  const [branchsRes, pcPosRes] = await Promise.all([
+    createRequest(mainPool)
+      .query(`
+        SELECT Code AS branchCode, Aname AS aname, EName AS ename
+        FROM dbo.Branchs WITH (NOLOCK)
+        WHERE Code IS NOT NULL;
+      `)
+      .catch(() => ({ recordset: [] })),
+    createEtaRequest(etaPool)
+      .query(`
+        SELECT Branch_Code AS branchCode, pc_name AS pcName, stop
+        FROM dbo.PC_Pos WITH (NOLOCK)
+        ORDER BY CASE WHEN (stop = 0 OR stop IS NULL) THEN 0 ELSE 1 END, id ASC;
+      `)
+      .catch(() => ({ recordset: [] })),
+  ]);
+
+  const nameByBranch = new Map();
+  for (const r of branchsRes.recordset || []) {
+    if (r.branchCode === null || r.branchCode === undefined) continue;
+    const code = Number(r.branchCode);
+    const name = formatBranchDisplayName(r.aname, r.ename);
+    if (name && !nameByBranch.has(code)) {
+      nameByBranch.set(code, name);
+    }
+  }
+
+  for (const r of pcPosRes.recordset || []) {
+    if (r.branchCode === null || r.branchCode === undefined) continue;
+    const code = Number(r.branchCode);
+    const name = cleanField(r.pcName);
+    if (name && !nameByBranch.has(code)) {
+      nameByBranch.set(code, name);
+    }
+  }
+
+  return nameByBranch;
+}
+
 /**
- * قائمة الفروع الموحدة (بدون تكرار) من PC_Pos و POS_Post لقائمة الفلترة.
+ * قائمة الفروع الموحدة (بدون تكرار) من Branchs (أساسي) و PC_Pos و POS_Post لقائمة الفلترة.
  */
 export async function getEtaBranchFilters() {
   const [etaPool, mainPool] = await Promise.all([getEtaPool(), getPool()]);
 
-  const [pcPosRes, posBranchRes] = await Promise.all([
-    createEtaRequest(etaPool).query(`
-      SELECT Branch_Code AS branchCode, pc_name AS branchName, stop
-      FROM dbo.PC_Pos WITH (NOLOCK)
-      ORDER BY CASE WHEN (stop = 0 OR stop IS NULL) THEN 0 ELSE 1 END, id ASC;
-    `),
+  const [nameByBranch, posBranchRes] = await Promise.all([
+    buildBranchNameMap(mainPool, etaPool),
     createRequest(mainPool)
       .query(`
         SELECT DISTINCT Branch_Code AS branchCode
@@ -475,20 +554,23 @@ export async function getEtaBranchFilters() {
   ]);
 
   const branchMap = new Map();
-  for (const r of pcPosRes.recordset || []) {
-    if (r.branchCode === null || r.branchCode === undefined) continue;
-    const code = Number(r.branchCode);
-    const name = cleanField(r.branchName) || `فرع ${code}`;
-    if (!branchMap.has(code)) {
-      branchMap.set(code, { branchCode: code, branchName: name });
-    }
+  for (const [code, name] of nameByBranch.entries()) {
+    branchMap.set(code, {
+      branchCode: code,
+      branchName: name,
+      isExcludedZeroReceipt: ZERO_RECEIPT_2026_BRANCH_CODES.has(code),
+    });
   }
 
   for (const r of posBranchRes.recordset || []) {
     if (r.branchCode === null || r.branchCode === undefined) continue;
     const code = Number(r.branchCode);
     if (!branchMap.has(code)) {
-      branchMap.set(code, { branchCode: code, branchName: `فرع ${code}` });
+      branchMap.set(code, {
+        branchCode: code,
+        branchName: `فرع ${code}`,
+        isExcludedZeroReceipt: ZERO_RECEIPT_2026_BRANCH_CODES.has(code),
+      });
     }
   }
 
@@ -541,7 +623,7 @@ export async function getBranchReconciliation(input = {}) {
     recReq.input("toNextDay", sql.Date, endDateNextDay);
     if (hasBranchFilter) recReq.input("branchCode", sql.Int, filterBranchCode);
 
-    const [posRes, recRes, pcPosRes] = await Promise.all([
+    const [posRes, recRes, nameByBranch] = await Promise.all([
       posReq
         .query(`
           SELECT
@@ -570,22 +652,8 @@ export async function getBranchReconciliation(input = {}) {
         WHERE [Date] >= @fromStart AND [Date] < @toNextDay
           ${hasBranchFilter ? "AND Branch_Code = @branchCode" : ""};
       `),
-      createEtaRequest(etaPool).query(`
-        SELECT Branch_Code AS branchCode, pc_name AS pcName, stop
-        FROM dbo.PC_Pos WITH (NOLOCK)
-        ORDER BY CASE WHEN (stop = 0 OR stop IS NULL) THEN 0 ELSE 1 END, id ASC;
-      `),
+      buildBranchNameMap(mainPool, etaPool),
     ]);
-
-    const nameByBranch = new Map();
-    for (const r of pcPosRes.recordset || []) {
-      if (r.branchCode === null || r.branchCode === undefined) continue;
-      const code = Number(r.branchCode);
-      const name = cleanField(r.pcName);
-      if (name && !nameByBranch.has(code)) {
-        nameByBranch.set(code, name);
-      }
-    }
 
     const branchMap = new Map();
     const getOrInit = (code) => {
@@ -594,6 +662,7 @@ export async function getBranchReconciliation(input = {}) {
         branchMap.set(num, {
           branchCode: num,
           branchName: nameByBranch.get(num) || `فرع ${num}`,
+          isExcludedZeroReceipt: ZERO_RECEIPT_2026_BRANCH_CODES.has(num),
           posCount: 0,
           acceptedCount: 0,
           rejectedCount: 0,
@@ -700,9 +769,17 @@ export async function getBranchReconciliation(input = {}) {
       branches = branches.filter((b) => b.branchCode === filterBranchCode);
     }
 
-    const totalPos = branches.reduce((s, b) => s + b.posCount, 0);
-    const totalAccepted = branches.reduce((s, b) => s + b.acceptedCount, 0);
-    const totalMissing = branches.reduce((s, b) => s + b.missingReceipts.length, 0);
+    const activeBranches = branches.filter((b) => !b.isExcludedZeroReceipt);
+    const excludedBranches = branches.filter((b) => b.isExcludedZeroReceipt);
+
+    const totalPos = activeBranches.reduce((s, b) => s + b.posCount, 0);
+    const totalAccepted = activeBranches.reduce((s, b) => s + b.acceptedCount, 0);
+    const totalMissing = activeBranches.reduce((s, b) => s + b.missingReceipts.length, 0);
+    const excludedPosCount = excludedBranches.reduce((s, b) => s + b.posCount, 0);
+    const excludedMissingCount = excludedBranches.reduce(
+      (s, b) => s + b.missingReceipts.length,
+      0
+    );
     const duplicateBranchesFound =
       branches.length - new Set(branches.map((b) => b.branchCode)).size;
 
@@ -719,6 +796,9 @@ export async function getBranchReconciliation(input = {}) {
         totalAccepted,
         totalRejected: 0,
         totalMissing,
+        excludedBranchesCount: excludedBranches.length,
+        excludedPosCount,
+        excludedMissingCount,
         duplicateBranchesFound,
       },
     };
@@ -1275,7 +1355,7 @@ export async function resubmitSingleReceipt(idStr) {
   };
 }
 
-async function getCachedEtaAccessToken() {
+async function getCachedEtaAccessToken({ timeoutMs = ETA_FETCH_TIMEOUT_MS, maxRetries = 3 } = {}) {
   const { tokenUrl, clientId, clientSecret, posSerial } = etaConfig;
   if (!clientId || !clientSecret) {
     const err = new Error("بيانات اعتماد ETA_CLIENT_ID أو ETA_CLIENT_SECRET غير مكتملة.");
@@ -1300,16 +1380,20 @@ async function getCachedEtaAccessToken() {
     scope: "InvoicingAPI",
   });
 
-  const response = await fetch(tokenUrl, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-      posserial: posSerial,
-      pososversion: "windows",
+  const response = await etaFetchWithRetry(
+    tokenUrl,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        posserial: posSerial,
+        pososversion: "windows",
+      },
+      body: body.toString(),
     },
-    body: body.toString(),
-    cache: "no-store",
-  });
+    maxRetries,
+    timeoutMs
+  );
 
   if (!response.ok) {
     tokenCache = null;
@@ -1919,3 +2003,2399 @@ export async function exportInvalidReceiptsExcel(dateStr, includeLocalErr = fals
     filename: `eta-invalid-${targetDate}.xlsx`,
   };
 }
+
+function addDaysYmd(ymd, deltaDays) {
+  const [y, m, d] = String(ymd).split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return dt.toISOString().slice(0, 10);
+}
+
+function toCairoIsoWindowMs(ymd, hour = 0, minute = 0, second = 0) {
+  const [y, m, d] = String(ymd).split("-").map(Number);
+  // Cairo is UTC+2 -> subtract 2h for UTC epoch ms
+  return Date.UTC(y, m - 1, d, hour - 2, minute, second, 0);
+}
+
+function parseEtaErrDetails(detailsRaw) {
+  const raw = String(detailsRaw ?? "").trim();
+  if (!raw) return { code: null, message: "خطأ غير محدد في receipts_err" };
+  try {
+    const parsed = JSON.parse(raw);
+    const errObj = parsed?.error || parsed;
+    const list = Array.isArray(errObj?.details) ? errObj.details : [];
+    if (list.length > 0) {
+      const first = list[0];
+      const code = cleanField(first?.code) || null;
+      const msgParts = list
+        .map((d) => [d?.code ? `[${d.code}]` : "", d?.message || "", d?.propertyPath ? `(${d.propertyPath})` : ""].filter(Boolean).join(" "))
+        .filter(Boolean);
+      return {
+        code,
+        message: msgParts.join(" | ") || String(errObj?.message || raw),
+      };
+    }
+    return {
+      code: cleanField(errObj?.code) || null,
+      message: cleanField(errObj?.message) || raw,
+    };
+  } catch {
+    const codeMatch = raw.match(/\b(CF\d+|CV\d+|ER\d+)\b/i);
+    return {
+      code: codeMatch ? codeMatch[1].toUpperCase() : null,
+      message: raw.slice(0, 400),
+    };
+  }
+}
+
+async function fetchValidLiveReceiptsForWindow(fromDate, toDate) {
+  const windowStartMs = toCairoIsoWindowMs(fromDate, 0, 0, 0);
+  // Include early hours of toDate + 1 (until 06:00 Cairo) for Cairo UTC+2 cutoff
+  const nextDayYmd = addDaysYmd(toDate, 1);
+  const windowEndMs = toCairoIsoWindowMs(nextDayYmd, 6, 0, 0);
+  const stopOlderMs = toCairoIsoWindowMs(addDaysYmd(fromDate, -1), 0, 0, 0);
+
+  const collected = [];
+  const maxPages = 8;
+
+  for (let pageNo = 1; pageNo <= maxPages; pageNo++) {
+    const res = await getRecentReceiptsByStatus({
+      status: "Valid",
+      pageNo,
+      pageSize: 100,
+    });
+    const list = Array.isArray(res.receipts) ? res.receipts : [];
+    if (list.length === 0) break;
+
+    let oldestInPageMs = Infinity;
+    for (const r of list) {
+      const issuedMs = Date.parse(String(r.dateTimeIssued || r.dateTimeReceived || ""));
+      if (!Number.isNaN(issuedMs)) {
+        if (issuedMs < oldestInPageMs) oldestInPageMs = issuedMs;
+        if (issuedMs >= windowStartMs && issuedMs <= windowEndMs) {
+          collected.push({
+            receiptNumber: cleanField(r.receiptNumber),
+            uuid: cleanField(r.uuid),
+            dateTimeIssued: String(r.dateTimeIssued || ""),
+            issuedMs,
+            totalAmount: Number(r.totalAmount ?? 0),
+            posSerialNumber: cleanField(r.posSerialNumber),
+            status: cleanField(r.status) || "Valid",
+          });
+        }
+      }
+    }
+
+    const totalPages = Number(res.metadata?.totalPages ?? 1);
+    if (pageNo >= totalPages || oldestInPageMs < stopOlderMs) {
+      break;
+    }
+  }
+
+  return collected;
+}
+
+/**
+ * فحص ما قبل الإرسال (المرحلة A & B): مطابقة النواقص مع ETA_Live (Valid) ومع receipts_err بدون أي تعديل.
+ */
+export async function checkBeforeRetry({ branchCode, fromDate, toDate } = {}) {
+  const bCode = Number(branchCode);
+  if (!Number.isInteger(bCode) || bCode <= 0) {
+    const err = new Error("كود الفرع (branchCode) غير صالح.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const yesterday = getCairoYesterdayYmd();
+  const rawFrom = fromDate || yesterday;
+  const rawTo = toDate || rawFrom;
+  const { startDate, endDate, endDateNextDay } = normalizeDateRange(rawFrom, rawTo);
+
+  const [etaPool, mainPool] = await Promise.all([getEtaPool(), getPool()]);
+
+  const posReq = createRequest(mainPool);
+  posReq.input("branchCode", sql.Int, bCode);
+  posReq.input("fromStart", sql.Date, startDate);
+  posReq.input("toNextDay", sql.Date, endDateNextDay);
+
+  const recReq = createEtaRequest(etaPool);
+  recReq.input("branchCode", sql.Int, bCode);
+  recReq.input("fromStart", sql.Date, startDate);
+  recReq.input("toNextDay", sql.Date, endDateNextDay);
+
+  const errReq = createEtaRequest(etaPool);
+  errReq.input("branchCode", sql.Int, bCode);
+  errReq.input("fromStart", sql.Date, startDate);
+  errReq.input("toNextDay", sql.Date, endDateNextDay);
+
+  const pcReq = createEtaRequest(etaPool);
+  pcReq.input("branchCode", sql.Int, bCode);
+
+  const [posRes, recRes, errRes, pcRes, nameByBranch, liveValidList] = await Promise.all([
+    posReq.query(`
+      SELECT
+        Branch_Code AS branchCode,
+        Doc_NO AS docNo,
+        CONVERT(varchar(10), Doc_Date, 23) AS docDate,
+        CONVERT(varchar(8), Inv_Time, 108) AS invTime,
+        ISNULL(TotalInv, 0) AS netAmount,
+        ISNULL(Sels_Tax, 0) + ISNULL(serves_tax, 0) + ISNULL(ENTtax, 0) AS taxAmount,
+        ISNULL(NetOfInv, 0) AS totalAmount,
+        Mac_name AS terminal,
+        user_w AS cashier
+      FROM dbo.POS_Post WITH (NOLOCK)
+      WHERE Branch_Code = @branchCode
+        AND Doc_Date >= @fromStart AND Doc_Date < @toNextDay
+        AND (Void IS NULL OR Void <> 1)
+      ORDER BY Doc_Date ASC, TRY_CAST(Doc_NO AS BIGINT) ASC, Doc_NO ASC;
+    `).catch(async () => {
+      // Fallback for SQL Server versions/rows without TRY_CAST ordering
+      const r2 = createRequest(mainPool);
+      r2.input("branchCode", sql.Int, bCode);
+      r2.input("fromStart", sql.Date, startDate);
+      r2.input("toNextDay", sql.Date, endDateNextDay);
+      return r2.query(`
+        SELECT
+          Branch_Code AS branchCode,
+          Doc_NO AS docNo,
+          CONVERT(varchar(10), Doc_Date, 23) AS docDate,
+          CONVERT(varchar(8), Inv_Time, 108) AS invTime,
+          ISNULL(TotalInv, 0) AS netAmount,
+          ISNULL(Sels_Tax, 0) + ISNULL(serves_tax, 0) + ISNULL(ENTtax, 0) AS taxAmount,
+          ISNULL(NetOfInv, 0) AS totalAmount,
+          Mac_name AS terminal,
+          user_w AS cashier
+        FROM dbo.POS_Post WITH (NOLOCK)
+        WHERE Branch_Code = @branchCode
+          AND Doc_Date >= @fromStart AND Doc_Date < @toNextDay
+          AND (Void IS NULL OR Void <> 1);
+      `);
+    }),
+    recReq.query(`
+      SELECT DISTINCT
+        CONVERT(varchar(10), [Date], 23) AS docDate,
+        Doc_no AS docNo
+      FROM dbo.receipts WITH (NOLOCK)
+      WHERE Branch_Code = @branchCode
+        AND [Date] >= @fromStart AND [Date] < @toNextDay;
+    `),
+    errReq.query(`
+      SELECT
+        id,
+        Doc_no AS docNo,
+        Doc_no_ETA AS docNoEta,
+        CONVERT(varchar(10), [Date], 23) AS docDate,
+        details
+      FROM dbo.receipts_err WITH (NOLOCK)
+      WHERE Branch_Code = @branchCode
+        AND [Date] >= @fromStart AND [Date] < @toNextDay
+      ORDER BY id DESC;
+    `),
+    pcReq.query(`
+      SELECT id, code, pc_name, posserial, stop, type, Group_id
+      FROM dbo.PC_Pos WITH (NOLOCK)
+      WHERE Branch_Code = @branchCode
+      ORDER BY CASE WHEN (stop = 0 OR stop IS NULL) THEN 0 ELSE 1 END, id ASC;
+    `),
+    buildBranchNameMap(mainPool, etaPool),
+    fetchValidLiveReceiptsForWindow(startDate, endDate).catch(() => []),
+  ]);
+
+  const acceptedKeys = new Set(
+    (recRes.recordset || []).map((r) => `${cleanField(r.docDate)}::${cleanField(r.docNo)}`)
+  );
+
+  // Deduplicate POS_Post missing docs
+  const missingDocs = [];
+  const seenMissing = new Set();
+  for (const r of posRes.recordset || []) {
+    const dDate = cleanField(r.docDate);
+    const dNo = cleanField(r.docNo);
+    const key = `${dDate}::${dNo}`;
+    if (acceptedKeys.has(key) || seenMissing.has(key)) continue;
+    seenMissing.add(key);
+    missingDocs.push({
+      docNo: dNo,
+      docDate: dDate,
+      invTime: cleanField(r.invTime),
+      dateStr: r.invTime ? `${dDate} ${cleanField(r.invTime)}` : dDate,
+      netAmount: Number(r.netAmount ?? 0),
+      taxAmount: Number(r.taxAmount ?? 0),
+      totalAmount: Number(r.totalAmount || r.netAmount || 0),
+      cashier: cleanField(r.cashier) || null,
+      terminal: cleanField(r.terminal) || null,
+    });
+  }
+
+  // Collect all POS serials configured for this branch
+  const pcRows = pcRes.recordset || [];
+  const serialSet = new Set();
+  for (const p of pcRows) {
+    const rawS = cleanField(p.posserial).toLowerCase();
+    const normS = normalizeBranchPosSerial(bCode, p.posserial).toLowerCase();
+    if (rawS) serialSet.add(rawS);
+    if (normS) serialSet.add(normS);
+  }
+
+  // Index receipts_err by docDate::docNo (latest error row wins)
+  const errMap = new Map();
+  for (const e of errRes.recordset || []) {
+    const key = `${cleanField(e.docDate)}::${cleanField(e.docNo)}`;
+    if (!errMap.has(key)) {
+      errMap.set(key, e);
+    }
+  }
+
+  const usedLiveUuids = new Set();
+  const items = [];
+
+  for (const m of missingDocs) {
+    const docWindowStart = toCairoIsoWindowMs(m.docDate, 0, 0, 0);
+    const docWindowEnd = toCairoIsoWindowMs(addDaysYmd(m.docDate, 1), 6, 0, 0);
+
+    // 1) Match against ETA_Live Valid receipts by POS Serial + Date Window + Total Amount (±0.05)
+    let matchedLive = null;
+    for (const live of liveValidList) {
+      if (usedLiveUuids.has(live.uuid)) continue;
+      const liveSerial = live.posSerialNumber.toLowerCase();
+      const serialMatches = serialSet.size === 0 || serialSet.has(liveSerial);
+      if (!serialMatches) continue;
+      if (live.issuedMs < docWindowStart || live.issuedMs > docWindowEnd) continue;
+      if (Math.abs(live.totalAmount - m.totalAmount) <= 0.05) {
+        matchedLive = live;
+        usedLiveUuids.add(live.uuid);
+        break;
+      }
+    }
+
+    if (matchedLive) {
+      items.push({
+        ...m,
+        status: "EXISTS_ON_ETA_LIVE",
+        errorCode: null,
+        errorDetails: null,
+        diagnosis: "موجود فعلاً ومقبول (Valid) على منظومة الضرائب — مستثنى من الإرسال",
+        matchedLive,
+        errId: null,
+      });
+      continue;
+    }
+
+    // 2) Check receipts_err
+    const errRow = errMap.get(`${m.docDate}::${m.docNo}`);
+    if (errRow) {
+      const parsedErr = parseEtaErrDetails(errRow.details);
+      const isCf317 = parsedErr.code === "CF317";
+      items.push({
+        ...m,
+        status: isCf317 ? "REJECTED_CF317" : "REJECTED_OTHER",
+        errorCode: parsedErr.code || "ETA_ERR",
+        errorDetails: parsedErr.message,
+        diagnosis: isCf317
+          ? "سيريال الجهاز غير مطابق (CF317) — راجع posserial في PC_Pos وطابقه بالبورتال قبل الإرسال"
+          : parsedErr.message,
+        matchedLive: null,
+        errId: String(errRow.id),
+      });
+      continue;
+    }
+
+    // 3) Missing everywhere -> safe for retry
+    items.push({
+      ...m,
+      status: "MISSING_EVERYWHERE",
+      errorCode: null,
+      errorDetails: null,
+      diagnosis: "لم يُرسل من POS_Post — جاهز للإرسال الآمن",
+      matchedLive: null,
+      errId: null,
+    });
+  }
+
+  const excludedOnLiveCount = items.filter((i) => i.status === "EXISTS_ON_ETA_LIVE").length;
+  const cf317Count = items.filter((i) => i.status === "REJECTED_CF317").length;
+  const otherRejectedCount = items.filter((i) => i.status === "REJECTED_OTHER").length;
+  const rejectedCount = cf317Count + otherRejectedCount;
+  const readyToSendCount = items.filter((i) => i.status === "MISSING_EVERYWHERE").length;
+  const remainingCount = items.length - excludedOnLiveCount;
+
+  const banner =
+    excludedOnLiveCount > 0
+      ? `تم استثناء ${excludedOnLiveCount} إيصال موجود فعلاً على المنظومة، والباقي ${remainingCount} يحتاجون إجراء`
+      : `تم فحص ${items.length} إيصال مفقود — ${readyToSendCount} جاهز للإرسال الآمن${rejectedCount > 0 ? `، و${rejectedCount} مرفوض مسبقاً في سجل الأخطاء` : ""}`;
+
+  return {
+    branchCode: bCode,
+    branchName: nameByBranch.get(bCode) || `فرع ${bCode}`,
+    fromDate: startDate,
+    toDate: endDate,
+    pcPosSerials: pcRows.map((p) => ({
+      pcName: cleanField(p.pc_name),
+      posSerial: normalizeBranchPosSerial(bCode, p.posserial),
+      rawPosSerial: cleanField(p.posserial),
+      stop: Boolean(p.stop),
+      groupId: cleanField(p.Group_id),
+    })),
+    summary: {
+      totalMissing: items.length,
+      excludedOnLiveCount,
+      rejectedCount,
+      cf317Count,
+      otherRejectedCount,
+      readyToSendCount,
+    },
+    banner,
+    items,
+  };
+}
+
+function round5(val) {
+  return Math.round((Number(val) || 0) * 100000) / 100000;
+}
+
+function toEtaDateTimeIssuedZ(docDate, invTime) {
+  // POS_Post Inv_Time is Cairo local time (UTC+2); convert to UTC Z string
+  const [y, m, d] = String(docDate).split("-").map(Number);
+  const [hh, mm, ss] = String(invTime || "12:00:00").split(":").map((n) => Number(n) || 0);
+  const utcMs = Date.UTC(y, m - 1, d, hh - 2, mm, ss);
+  return new Date(utcMs).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+function invalidateBranchReconCache() {
+  for (const key of etaLiveCache.keys()) {
+    if (key.startsWith("branch-recon-sql:")) {
+      etaLiveCache.delete(key);
+    }
+  }
+}
+
+/**
+ * المرحلة C: الإرسال الآمن للإيصالات المصنفة MISSING_EVERYWHERE فقط (يدعم dryRun: true للمعاينة).
+ */
+export async function safeRetryMissingReceipts({
+  branchCode,
+  fromDate,
+  toDate,
+  docNos = null,
+  dryRun = true,
+} = {}) {
+  const bCode = Number(branchCode);
+  const isDryRun = dryRun !== false;
+
+  const checkResult = await checkBeforeRetry({ branchCode: bCode, fromDate, toDate });
+  const requestedSet =
+    Array.isArray(docNos) && docNos.length > 0
+      ? new Set(docNos.map((d) => cleanField(d)))
+      : null;
+
+  const safeTargets = checkResult.items.filter(
+    (item) =>
+      item.status === "MISSING_EVERYWHERE" &&
+      (!requestedSet || requestedSet.has(item.docNo))
+  );
+
+  if (safeTargets.length === 0) {
+    return {
+      branchCode: bCode,
+      branchName: checkResult.branchName,
+      dryRun: isDryRun,
+      totalTargeted: 0,
+      acceptedCount: 0,
+      rejectedCount: 0,
+      results: [],
+      message: "لا توجد إيصالات جاهزة للإرسال الآمن (MISSING_EVERYWHERE).",
+    };
+  }
+
+  const [etaPool, mainPool] = await Promise.all([getEtaPool(), getPool()]);
+  const pcPos = await fetchActivePosForBranch(etaPool, bCode, "", true);
+  if (!pcPos) {
+    const err = new Error(`لا يوجد جهاز مفعل (stop = 0) في PC_Pos للفرع ${bCode}.`);
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const pcPosSerial = normalizeBranchPosSerial(bCode, pcPos.posserial);
+  const clientId = cleanField(pcPos.client_id);
+  const clientSecret = cleanField(pcPos.client_secret);
+  const posOsVersion = cleanField(pcPos.pososversion) || "windows";
+  const receiptType = cleanField(pcPos.type) || "SC";
+
+  if (!pcPosSerial || !clientId || !clientSecret) {
+    const err = new Error(`بيانات اعتماد PC_Pos للفرع ${bCode} غير مكتملة.`);
+    err.statusCode = 400;
+    throw err;
+  }
+
+  // Load latest valid receipt template + default seller + ItemCode map from ETA_WEB_Dream_park
+  const tplReq = createEtaRequest(etaPool);
+  tplReq.input("branchCode", sql.Int, bCode);
+  const [tplRes, etaBranchRes, etaItemsRes] = await Promise.all([
+    tplReq.query(`
+      SELECT TOP 1 uuid, [JSON]
+      FROM dbo.receipts WITH (NOLOCK)
+      WHERE Branch_Code = @branchCode
+      ORDER BY id DESC;
+    `),
+    createEtaRequest(etaPool).query(`
+      SELECT TOP 1 Name, BranchID, TaxRegistrationID, governate, regionCity, street, buildingNumber, ActivityCode
+      FROM dbo.Branches WITH (NOLOCK)
+      ORDER BY ID ASC;
+    `),
+    createEtaRequest(etaPool).query(`
+      SELECT InternalCode, ItemCode, ItemType, unitType
+      FROM dbo.Items WITH (NOLOCK);
+    `),
+  ]);
+
+  let templateJson = null;
+  let previousUUID = "";
+  if (tplRes.recordset?.[0]) {
+    previousUUID = cleanField(tplRes.recordset[0].uuid);
+    try {
+      const parsed = JSON.parse(String(tplRes.recordset[0].JSON || ""));
+      templateJson = Array.isArray(parsed?.receipts) ? parsed.receipts[0] : parsed;
+    } catch {
+      templateJson = null;
+    }
+  }
+
+  const etaBranch = etaBranchRes.recordset?.[0] || {};
+  const defaultSeller = templateJson?.seller || {
+    rin: cleanField(etaBranch.TaxRegistrationID) || "204978807",
+    companyTradeName: cleanField(etaBranch.Name) || "مدينة دريم لاند للملاهي",
+    branchCode: cleanField(etaBranch.BranchID) || "0",
+    branchAddress: {
+      country: "EG",
+      governate: cleanField(etaBranch.governate) || "Giza",
+      regionCity: cleanField(etaBranch.regionCity) || "Giza",
+      street: cleanField(etaBranch.street) || "EG",
+      buildingNumber: cleanField(etaBranch.buildingNumber) || "1",
+      postalCode: "1",
+      floor: "1",
+      room: "1",
+      landmark: "1",
+      additionalInformation: "EG",
+    },
+    deviceSerialNumber: pcPosSerial,
+    activityCode: cleanField(etaBranch.ActivityCode) || "5914",
+  };
+  defaultSeller.deviceSerialNumber = pcPosSerial;
+
+  const itemCodeMap = new Map();
+  for (const it of etaItemsRes.recordset || []) {
+    const ic = cleanField(it.InternalCode);
+    if (ic && cleanField(it.ItemCode)) {
+      itemCodeMap.set(ic, {
+        itemCode: cleanField(it.ItemCode),
+        itemType: cleanField(it.ItemType) || "EGS",
+        unitType: cleanField(it.unitType) || "EA",
+      });
+    }
+  }
+
+  let accessToken = null;
+  if (!isDryRun) {
+    const tokenAttempt = await requestBranchToken({
+      clientId,
+      clientSecret,
+      posSerial: pcPosSerial,
+      posOsVersion,
+    });
+    if (!tokenAttempt.ok || !tokenAttempt.accessToken) {
+      const err = new Error(
+        `فشل استخراج توكن الضرائب للفرع ${bCode} (رمز ${tokenAttempt.status}${tokenAttempt.errorCode ? ` - ${tokenAttempt.errorCode}` : ""}).`
+      );
+      err.statusCode = 502;
+      throw err;
+    }
+    accessToken = tokenAttempt.accessToken;
+  }
+
+  const branchPrefix = cleanField(checkResult.branchName).replace(/[^A-Za-z0-9_-]/g, "") || `Branch${bCode}`;
+  const results = [];
+  let acceptedCount = 0;
+  let rejectedCount = 0;
+
+  for (const target of safeTargets) {
+    const posHdrReq = createRequest(mainPool);
+    posHdrReq.input("branchCode", sql.Int, bCode);
+    posHdrReq.input("docDate", sql.Date, target.docDate);
+    posHdrReq.input("docNo", sql.VarChar(50), target.docNo);
+
+    const posItmReq = createRequest(mainPool);
+    posItmReq.input("branchCode", sql.Int, bCode);
+    posItmReq.input("docDate", sql.Date, target.docDate);
+    posItmReq.input("docNo", sql.VarChar(50), target.docNo);
+
+    const [hdrRes, itmRes] = await Promise.all([
+      posHdrReq.query(`
+        SELECT TOP 1
+          Doc_NO, CONVERT(varchar(10), Doc_Date, 23) AS docDate,
+          CONVERT(varchar(8), Inv_Time, 108) AS invTime,
+          ISNULL(TotalInv, 0) AS TotalInv,
+          ISNULL(Sels_Tax, 0) AS Sels_Tax,
+          ISNULL(serves_tax, 0) AS serves_tax,
+          ISNULL(ENTtax, 0) AS ENTtax,
+          ISNULL(TotalDesc, 0) AS TotalDesc,
+          ISNULL(NetOfInv, 0) AS NetOfInv,
+          ISNULL(Cash, 0) AS Cash,
+          ISNULL(Visa, 0) AS Visa
+        FROM dbo.POS_Post WITH (NOLOCK)
+        WHERE Branch_Code = @branchCode AND Doc_Date = @docDate AND Doc_NO = @docNo
+          AND (Void IS NULL OR Void <> 1);
+      `),
+      posItmReq.query(`
+        SELECT
+          item_Code, item_name,
+          ISNULL(Item_Qunt, 1) AS Item_Qunt,
+          ISNULL(Item_Price, 0) AS Item_Price,
+          ISNULL(TotalInv, 0) AS TotalInv,
+          ISNULL(item_Sels_Tax, 0) AS item_Sels_Tax,
+          ISNULL(item_Sels_Tax_P, 14) AS item_Sels_Tax_P,
+          ISNULL(item_Serves_Tax, 0) AS item_Serves_Tax,
+          ISNULL(ENTtax, 0) AS ENTtax,
+          ISNULL(Disc_item_val, 0) AS Disc_item_val,
+          ISNULL(NetOfInv, 0) AS NetOfInv
+        FROM dbo.Pos_item_post WITH (NOLOCK)
+        WHERE Branch_Code = @branchCode AND Doc_Date = @docDate AND Doc_NO = @docNo
+          AND (Void_item IS NULL OR Void_item <> 1);
+      `),
+    ]);
+
+    const hdr = hdrRes.recordset?.[0];
+    if (!hdr) {
+      results.push({
+        docNo: target.docNo,
+        docDate: target.docDate,
+        status: "skipped",
+        reason: "الفاتورة غير موجودة في POS_Post أو ملغاة.",
+      });
+      continue;
+    }
+
+    const lineRows = itmRes.recordset || [];
+    const itemData = (lineRows.length > 0
+      ? lineRows
+      : [
+          {
+            item_Code: "2001",
+            item_name: "F&B Item",
+            Item_Qunt: 1,
+            Item_Price: hdr.TotalInv,
+            TotalInv: hdr.TotalInv,
+            item_Sels_Tax: hdr.Sels_Tax,
+            item_Sels_Tax_P: 14,
+            item_Serves_Tax: hdr.serves_tax,
+            ENTtax: hdr.ENTtax,
+            Disc_item_val: hdr.TotalDesc,
+            NetOfInv: hdr.NetOfInv,
+          },
+        ]
+    ).map((it) => {
+      const codeStr = cleanField(it.item_Code) || "2001";
+      const mapped = itemCodeMap.get(codeStr);
+      const qty = Math.max(0.00001, Number(it.Item_Qunt ?? 1));
+      const unitPrice = round5(Number(it.Item_Price ?? 0));
+      const totalSale = round5(qty * unitPrice);
+      const discVal = round5(Number(it.Disc_item_val ?? 0));
+      const netSale = round5(totalSale - discVal);
+      const vatAmt = round5(Number(it.item_Sels_Tax ?? 0));
+      const vatRate = Number(it.item_Sels_Tax_P ?? (vatAmt > 0 ? 14 : 0));
+      const servAmt = round5(Number(it.item_Serves_Tax ?? 0));
+      const entAmt = round5(Number(it.ENTtax ?? 0));
+      const lineTotal = round5(netSale + vatAmt + servAmt + entAmt);
+
+      const taxableItems = [];
+      if (vatAmt > 0 || vatRate > 0) {
+        taxableItems.push({
+          taxType: "T1",
+          amount: vatAmt,
+          subType: "V009",
+          rate: vatRate,
+        });
+      }
+      if (servAmt > 0) {
+        taxableItems.push({
+          taxType: "T9",
+          amount: servAmt,
+          subType: "ST01",
+          rate: 0,
+        });
+      }
+      if (taxableItems.length === 0) {
+        taxableItems.push({ taxType: "T1", amount: 0, subType: "V001", rate: 0 });
+      }
+
+      return {
+        internalCode: codeStr,
+        description: cleanField(it.item_name) || "Item",
+        itemType: mapped?.itemType || "EGS",
+        itemCode: mapped?.itemCode || "EG-204978807-2001",
+        unitType: mapped?.unitType || "EA",
+        quantity: round5(qty),
+        unitPrice,
+        netSale,
+        totalSale,
+        total: lineTotal,
+        commercialDiscountData: discVal > 0 ? [{ amount: discVal, description: "Discount" }] : [],
+        itemDiscountData: [],
+        valueDifference: 0.0,
+        taxableItems,
+      };
+    });
+
+    const totalSales = round5(itemData.reduce((s, i) => s + i.totalSale, 0));
+    const totalCommercialDiscount = round5(
+      itemData.reduce((s, i) => s + i.commercialDiscountData.reduce((ds, d) => ds + d.amount, 0), 0)
+    );
+    const netAmount = round5(itemData.reduce((s, i) => s + i.netSale, 0));
+    const totalT1 = round5(
+      itemData.reduce(
+        (s, i) => s + i.taxableItems.filter((t) => t.taxType === "T1").reduce((ts, t) => ts + t.amount, 0),
+        0
+      )
+    );
+    const totalT9 = round5(
+      itemData.reduce(
+        (s, i) => s + i.taxableItems.filter((t) => t.taxType === "T9").reduce((ts, t) => ts + t.amount, 0),
+        0
+      )
+    );
+    const totalAmount = round5(itemData.reduce((s, i) => s + i.total, 0));
+    const receiptNumber = `${branchPrefix}_${bCode}_${target.docDate}_${target.docNo}`;
+
+    const receiptObj = {
+      header: {
+        dateTimeIssued: toEtaDateTimeIssuedZ(hdr.docDate, hdr.invTime),
+        receiptNumber,
+        uuid: "",
+        previousUUID,
+        referenceOldUUID: "",
+        currency: "EGP",
+        exchangeRate: 0,
+        orderdeliveryMode: "FC",
+      },
+      documentType: {
+        receiptType,
+        typeVersion: "1.2",
+      },
+      seller: defaultSeller,
+      buyer: {
+        type: "P",
+        id: "",
+        name: "Cash",
+        mobileNumber: "",
+        paymentNumber: "",
+      },
+      itemData,
+      totalSales,
+      totalCommercialDiscount,
+      totalItemsDiscount: 0,
+      extraReceiptDiscountData: [],
+      netAmount,
+      feesAmount: 0,
+      totalAmount,
+      taxTotals: [
+        { taxType: "T1", amount: totalT1 },
+        { taxType: "T9", amount: totalT9 },
+      ],
+      paymentMethod: Number(hdr.Visa ?? 0) > 0 && Number(hdr.Cash ?? 0) <= 0 ? "V" : "C",
+      adjustment: 0,
+    };
+
+    const newUuid = computeEtaReceiptUuid(receiptObj);
+    receiptObj.header.uuid = newUuid;
+
+    if (isDryRun) {
+      acceptedCount += 1;
+      results.push({
+        docNo: target.docNo,
+        docDate: target.docDate,
+        receiptNumber,
+        uuid: newUuid,
+        totalAmount,
+        status: "dry_run_ready",
+        message: "جاهز للإرسال (معاينة تجريبية Dry-Run — لم يتم الإرسال الفعلي)",
+      });
+      continue;
+    }
+
+    const submitRes = await fetch(`${etaConfig.baseUrl}/api/v1.0/receiptsubmissions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({ receipts: [receiptObj] }),
+      cache: "no-store",
+    });
+
+    const submitJson = await submitRes.json().catch(() => ({}));
+    const submissionId = String(submitJson.submissionId ?? "");
+    const acceptedDocs = Array.isArray(submitJson.acceptedDocuments) ? submitJson.acceptedDocuments : [];
+    const rejectedDocs = Array.isArray(submitJson.rejectedDocuments) ? submitJson.rejectedDocuments : [];
+
+    if (submitRes.ok && acceptedDocs.length > 0 && rejectedDocs.length === 0) {
+      acceptedCount += 1;
+      previousUUID = newUuid;
+      await recordResubmittedReceipt({
+        id: `safe_${bCode}_${target.docDate}_${target.docNo}`,
+        docNoEta: receiptNumber,
+        branchCode: bCode,
+        newUuid,
+        submissionId,
+        resubmittedAt: new Date().toISOString(),
+      });
+      results.push({
+        docNo: target.docNo,
+        docDate: target.docDate,
+        receiptNumber,
+        uuid: newUuid,
+        submissionId,
+        totalAmount,
+        status: "accepted",
+        message: "تم الإرسال ✅",
+      });
+    } else {
+      rejectedCount += 1;
+      const errMsg =
+        rejectedDocs[0]?.error?.message ||
+        submitJson?.error?.message ||
+        `HTTP ${submitRes.status}`;
+      results.push({
+        docNo: target.docNo,
+        docDate: target.docDate,
+        receiptNumber,
+        uuid: newUuid,
+        submissionId,
+        totalAmount,
+        status: "rejected",
+        message: errMsg,
+      });
+    }
+  }
+
+  if (!isDryRun && acceptedCount > 0) {
+    invalidateBranchReconCache();
+  }
+
+  return {
+    branchCode: bCode,
+    branchName: checkResult.branchName,
+    dryRun: isDryRun,
+    totalTargeted: safeTargets.length,
+    acceptedCount,
+    rejectedCount,
+    results,
+  };
+}
+
+function round2(val) {
+  return Math.round((Number(val) || 0) * 100) / 100;
+}
+
+function toCairoDateYmd(isoStr) {
+  const ms = Date.parse(String(isoStr ?? ""));
+  if (Number.isNaN(ms)) return null;
+  const cairo = new Date(ms + 2 * 60 * 60 * 1000);
+  return cairo.toISOString().slice(0, 10);
+}
+
+async function step2FetchJson(
+  token,
+  pathWithQuery,
+  {
+    timeoutMs = 15_000,
+    maxRetries = 2,
+    backoffMs = 2_000,
+    retryOnTimeout = true,
+    retry404 = false,
+    retry500 = true,
+    telemetry = null,
+  } = {}
+) {
+  if (telemetry) telemetry.totalCalls += 1;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(`${etaConfig.baseUrl}${pathWithQuery}`, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json",
+        },
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      const json = await res.json().catch(() => null);
+
+      if (res.ok) {
+        if (telemetry && attempt > 0) telemetry.recoveredOnRetryCount += 1;
+        return { ok: res.ok, status: res.status, json };
+      }
+
+      if (telemetry && attempt === 0 && res.status === 500) {
+        telemetry.http500Count += 1;
+      }
+
+      const shouldRetry =
+        attempt < maxRetries &&
+        (res.status === 429 ||
+          res.status === 502 ||
+          res.status === 503 ||
+          res.status === 504 ||
+          (retry404 && res.status === 404) ||
+          (retry500 && res.status === 500));
+
+      if (!shouldRetry) {
+        return { ok: res.ok, status: res.status, json };
+      }
+
+      const waitMs =
+        res.status === 429
+          ? Math.max(backoffMs, parseRetryAfterMs(res.headers.get("retry-after")))
+          : backoffMs;
+      await sleep(waitMs);
+    } catch (err) {
+      if (telemetry && attempt === 0) telemetry.timeoutOrSocketCount += 1;
+      if (attempt < maxRetries && retryOnTimeout && isRetryableNetworkError(err)) {
+        await sleep(backoffMs);
+        continue;
+      }
+      return { ok: false, status: -1, json: null };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return { ok: false, status: -1, json: null };
+}
+
+function parseStep2LocalErrDetails(rawDetails) {
+  const raw = String(rawDetails ?? "").trim();
+  if (!raw) {
+    return { errorCodes: [], errorMessage: "", hasDetails: false };
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    const errObj = parsed?.error || parsed;
+    const detailsArr = Array.isArray(errObj?.details) ? errObj.details : [];
+    if (detailsArr.length > 0) {
+      const codes = [...new Set(detailsArr.map((d) => cleanField(d?.code)).filter(Boolean))];
+      const messages = detailsArr
+        .map((d) => {
+          const code = cleanField(d?.code);
+          const msg = cleanField(d?.message);
+          const prop = cleanField(d?.propertyPath);
+          return [code ? `[${code}]` : "", msg, prop ? `(${prop})` : ""].filter(Boolean).join(" ");
+        })
+        .filter(Boolean);
+      return {
+        errorCodes: codes,
+        errorMessage: messages.join(" | ") || cleanField(errObj?.message) || raw.slice(0, 300),
+        hasDetails: true,
+      };
+    }
+    const code = cleanField(errObj?.code);
+    return {
+      errorCodes: code ? [code] : [],
+      errorMessage: cleanField(errObj?.message) || raw.slice(0, 300),
+      hasDetails: true,
+    };
+  } catch {
+    const matches = raw.match(/\b(CF\d+|CV\d+|ER\d+|Rule\d+)\b/gi) || [];
+    const codes = [...new Set(matches.map((m) => m.toUpperCase()))];
+    return {
+      errorCodes: codes,
+      errorMessage: raw.slice(0, 300),
+      hasDetails: true,
+    };
+  }
+}
+
+function parseStep2LocalErrJsonMeta(rawJson) {
+  const raw = String(rawJson ?? "").trim();
+  if (!raw) return { totalAmount: null, posSerial: null, dateTimeIssued: null };
+  try {
+    const parsed = JSON.parse(raw);
+    const rec =
+      Array.isArray(parsed?.receipts) && parsed.receipts.length > 0 ? parsed.receipts[0] : parsed;
+    const totalAmount =
+      rec?.totalAmount !== undefined && rec?.totalAmount !== null ? Number(rec.totalAmount) : null;
+    const posSerial = cleanField(rec?.seller?.deviceSerialNumber) || null;
+    const dateTimeIssued = cleanField(rec?.header?.dateTimeIssued) || null;
+    return { totalAmount, posSerial, dateTimeIssued };
+  } catch {
+    return { totalAmount: null, posSerial: null, dateTimeIssued: null };
+  }
+}
+
+function normalizeStep2EtaErrors(rawErrors) {
+  if (!Array.isArray(rawErrors)) return [];
+  const out = [];
+  for (const step of rawErrors) {
+    const stepId = step?.stepId !== undefined ? String(step.stepId) : null;
+    const stepName = cleanField(step?.stepName) || null;
+    const stepNameAr = cleanField(step?.stepNameAr) || null;
+    const errObj = step?.error;
+    if (!errObj) {
+      if (step?.code || step?.message) {
+        out.push({
+          stepId,
+          stepName,
+          stepNameAr,
+          errorCode: cleanField(step.code) || null,
+          code: cleanField(step.code) || null,
+          message: cleanField(step.message) || "",
+          messageAr: cleanField(step.messageAr) || "",
+        });
+      }
+      continue;
+    }
+    const parentCode = cleanField(errObj.errorCode) || null;
+    const inner = Array.isArray(errObj.innerError) ? errObj.innerError : [];
+    if (inner.length > 0) {
+      for (const item of inner) {
+        out.push({
+          stepId,
+          stepName,
+          stepNameAr,
+          errorCode: parentCode,
+          code: cleanField(item.errorCode) || parentCode,
+          message: cleanField(item.error) || cleanField(errObj.error) || "",
+          messageAr: cleanField(item.errorAr) || cleanField(errObj.errorAr) || "",
+        });
+      }
+    } else {
+      out.push({
+        stepId,
+        stepName,
+        stepNameAr,
+        errorCode: parentCode,
+        code: parentCode,
+        message: cleanField(errObj.error) || "",
+        messageAr: cleanField(errObj.errorAr) || "",
+      });
+    }
+  }
+  return out;
+}
+
+function resolveStep2BranchCode(receiptNumber, posSerialNumber, branchCodesBySerial) {
+  const parsed = parseReceiptNumber(receiptNumber);
+  if (parsed.branchCode !== null && Number.isInteger(parsed.branchCode)) {
+    return parsed.branchCode;
+  }
+  const serialKey = cleanField(posSerialNumber).toUpperCase();
+  if (serialKey && branchCodesBySerial.has(serialKey)) {
+    const codes = branchCodesBySerial.get(serialKey);
+    if (codes.length > 0) return codes[0];
+  }
+  return null;
+}
+
+async function fetchStep2SearchWindow(
+  token,
+  fromIso,
+  toIso,
+  telemetry = null,
+  maxPages = 25,
+  {
+    timeoutMs = 5_000,
+    maxRetries = 1,
+    backoffMs = 800,
+    deadlineMs = Infinity,
+    upstreamFailures = null,
+  } = {}
+) {
+  const receipts = [];
+  let totalPages = 1;
+  for (let pageNo = 1; pageNo <= totalPages && pageNo <= maxPages; pageNo++) {
+    const remainingMs = deadlineMs - Date.now();
+    if (remainingMs <= 500) break;
+    if (pageNo > 1) await sleep(400);
+    const callTimeout = Math.max(500, Math.min(timeoutMs, remainingMs));
+    const params = new URLSearchParams({
+      DateTimeIssuedFrom: fromIso,
+      DateTimeIssuedTo: toIso,
+      PageNo: String(pageNo),
+      PageSize: "100",
+    });
+    const res = await step2FetchJson(token, `/api/v1/receipts/search?${params.toString()}`, {
+      timeoutMs: callTimeout,
+      maxRetries: remainingMs > callTimeout + backoffMs ? maxRetries : 0,
+      backoffMs,
+      retryOnTimeout: true,
+      retry500: true,
+      telemetry,
+    });
+    if (res.status === 404) {
+      break;
+    }
+    if (!res.ok) {
+      if (Array.isArray(upstreamFailures)) {
+        upstreamFailures.push({
+          endpoint: "/api/v1/receipts/search",
+          status: res.status,
+          message:
+            res.json?.message ||
+            (res.status === -1 ? "Timeout or socket error" : `HTTP ${res.status}`),
+        });
+      }
+      break;
+    }
+    const pageReceipts = Array.isArray(res.json?.receipts) ? res.json.receipts : [];
+    receipts.push(...pageReceipts);
+    if (res.json?.metadata) {
+      totalPages = Math.max(1, Number(res.json.metadata.totalPages ?? 1));
+    } else {
+      break;
+    }
+  }
+  return receipts;
+}
+
+/**
+ * الخطوة 2 (للقراءة فقط): فحص بورتال الضرائب (Valid مقابل Async Invalid) ليوم محدد مع تنفيذ متسلسل (concurrency=1, 400ms delay, 2 retries)
+ * أو إعادة فحص مستهدفة لمجموعة UUIDs فقط عبر معامل uuids.
+ */
+export async function getStep2PortalAudit({
+  date = null,
+  branchCode = null,
+  uuids = null,
+  force = false,
+  ack = false,
+  fromBackgroundSync = false,
+} = {}) {
+  const rawDate = date ? String(date).trim().slice(0, 10) : getCairoYesterdayYmd();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+    const err = new Error("صيغة التاريخ (date) غير صالحة. المتوقع YYYY-MM-DD.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const filterBranchCode =
+    branchCode !== undefined &&
+    branchCode !== null &&
+    String(branchCode).trim() !== "" &&
+    String(branchCode).trim().toLowerCase() !== "all"
+      ? Number(branchCode)
+      : null;
+
+  const hasBranchFilter = filterBranchCode !== null && Number.isInteger(filterBranchCode) && filterBranchCode > 0;
+
+  // Parse optional targeted UUIDs list for fast re-check of unverifiedLocalReceipts only
+  const rawUuidList = Array.isArray(uuids)
+    ? uuids
+    : typeof uuids === "string" && uuids.trim()
+      ? uuids.split(",")
+      : [];
+  const seenReqUuids = new Set();
+  const normalizedUuids = [];
+  for (const item of rawUuidList) {
+    const cleaned = cleanField(item);
+    if (!/^[0-9a-fA-F-]{8,128}$/.test(cleaned)) continue;
+    const key = cleaned.toLowerCase();
+    if (seenReqUuids.has(key)) continue;
+    seenReqUuids.add(key);
+    normalizedUuids.push(cleaned);
+    if (normalizedUuids.length >= 100) break;
+  }
+
+  // Targeted Re-Check Fast Path (bypasses full-day search & cache)
+  if (normalizedUuids.length > 0) {
+    const targetDate = rawDate;
+    const nextDate = addDaysYmd(targetDate, 1);
+    const fromWindow = addDaysYmd(targetDate, -2);
+    const afterNext = addDaysYmd(targetDate, 2);
+
+    const [etaPool, mainPool] = await Promise.all([getEtaPool(), getPool()]);
+    const recTargetReq = createEtaRequest(etaPool);
+    recTargetReq.input("targetDate", sql.Date, targetDate);
+    recTargetReq.input("nextDate", sql.Date, nextDate);
+
+    const errRecentReq = createEtaRequest(etaPool);
+    errRecentReq.input("fromWindow", sql.Date, fromWindow);
+    errRecentReq.input("afterNext", sql.Date, afterNext);
+
+    const [nameByBranch, pcPosRes, recTargetRes, errRecentRes] = await Promise.all([
+      buildBranchNameMap(mainPool, etaPool),
+      createEtaRequest(etaPool).query(`
+        SELECT Branch_Code AS branchCode, posserial
+        FROM dbo.PC_Pos WITH (NOLOCK)
+        ORDER BY CASE WHEN (stop = 0 OR stop IS NULL) THEN 0 ELSE 1 END, id ASC;
+      `),
+      recTargetReq.query(`
+        SELECT
+          Branch_Code AS branchCode,
+          Doc_no AS docNo,
+          Doc_no_ETA AS docNoEta,
+          uuid,
+          submissionId,
+          Total AS total
+        FROM dbo.receipts WITH (NOLOCK)
+        WHERE [Date] >= @targetDate AND [Date] < @nextDate;
+      `),
+      errRecentReq.query(`
+        SELECT DISTINCT Doc_no_ETA AS docNoEta, uuid
+        FROM dbo.receipts_err WITH (NOLOCK)
+        WHERE [Date] >= @fromWindow AND [Date] < @afterNext;
+      `),
+    ]);
+
+    const branchCodesBySerial = new Map();
+    for (const r of pcPosRes.recordset || []) {
+      if (r.branchCode === null || r.branchCode === undefined) continue;
+      const code = Number(r.branchCode);
+      const rawSerial = cleanField(r.posserial);
+      const normSerial = normalizeBranchPosSerial(code, rawSerial);
+      for (const s of [normSerial, rawSerial]) {
+        if (!s) continue;
+        const upper = s.toUpperCase();
+        if (!branchCodesBySerial.has(upper)) branchCodesBySerial.set(upper, []);
+        if (!branchCodesBySerial.get(upper).includes(code)) {
+          branchCodesBySerial.get(upper).push(code);
+        }
+      }
+    }
+
+    const getBranchName = (code) => {
+      if (code === null || code === undefined) return "غير معروف";
+      return nameByBranch.get(Number(code)) || `فرع ${code}`;
+    };
+
+    const localRowByUuid = new Map();
+    for (const r of recTargetRes.recordset || []) {
+      const u = cleanField(r.uuid).toLowerCase();
+      if (u && seenReqUuids.has(u)) {
+        localRowByUuid.set(u, r);
+      }
+    }
+
+    const localErrDocSet = new Set();
+    const localErrUuidSet = new Set();
+    for (const r of errRecentRes.recordset || []) {
+      const d = cleanField(r.docNoEta);
+      const u = cleanField(r.uuid).toLowerCase();
+      if (d) localErrDocSet.add(d);
+      if (u) localErrUuidSet.add(u);
+    }
+
+    const recheckStartMs = Date.now();
+    let tokenError = null;
+    const token = await getCachedEtaAccessToken({ timeoutMs: 5_000, maxRetries: 1 }).catch(
+      (err) => {
+        tokenError = err;
+        return null;
+      }
+    );
+    const upstreamFailures = [];
+    if (!token) {
+      upstreamFailures.push({
+        endpoint: "/connect/token",
+        status: Number(tokenError?.statusCode) || -1,
+        message: tokenError?.message || "ETA token request failed or timed out",
+      });
+    }
+    const telemetry = {
+      totalCalls: 0,
+      http500Count: 0,
+      timeoutOrSocketCount: 0,
+      recoveredOnRetryCount: 0,
+    };
+
+    const resolvedValid = [];
+    const resolvedInvalid = [];
+    const stillUnverified = [];
+    let validCacheHits = 0;
+    let madeLiveCall = false;
+
+    for (let i = 0; i < normalizedUuids.length; i++) {
+      const targetUuid = normalizedUuids[i];
+      const cached = getCachedValidReceipt(targetUuid);
+      if (cached) {
+        validCacheHits += 1;
+        const row = localRowByUuid.get(targetUuid.toLowerCase()) || null;
+        const bCode = cached.branchCode ?? (row?.branchCode !== null && row?.branchCode !== undefined ? Number(row.branchCode) : null);
+        resolvedValid.push({
+          docNo: cached.docNo ?? (row?.docNo !== null && row?.docNo !== undefined ? String(row.docNo) : null),
+          receiptNumber: cached.receiptNumber || cleanField(row?.docNoEta),
+          branchCode: bCode,
+          branchName: getBranchName(bCode),
+          posSerialNumber: cached.posSerialNumber || "",
+          uuid: cached.uuid || targetUuid,
+          submissionUuid: cached.submissionUuid || cleanField(row?.submissionId),
+          dateTimeIssued: cached.dateTimeIssued || "",
+          totalAmount: round2(cached.totalAmount ?? row?.total ?? 0),
+          status: "Valid",
+        });
+        continue;
+      }
+
+      if (!token) {
+        const row = localRowByUuid.get(targetUuid.toLowerCase()) || null;
+        const docNoEta = cleanField(row?.docNoEta);
+        const parsedNum = parseReceiptNumber(docNoEta);
+        const bCodeLocal =
+          row?.branchCode !== null && row?.branchCode !== undefined
+            ? Number(row.branchCode)
+            : parsedNum.branchCode;
+        stillUnverified.push({
+          docNo:
+            parsedNum.docNo ||
+            (row?.docNo !== null && row?.docNo !== undefined ? String(row.docNo) : null),
+          receiptNumber: docNoEta || targetUuid,
+          uuid: targetUuid,
+          submissionId: cleanField(row?.submissionId),
+          branchCode: bCodeLocal,
+          branchName: getBranchName(bCodeLocal),
+          totalAmount:
+            row?.total !== null && row?.total !== undefined ? round2(row.total) : null,
+          receiptDetailsHttpStatus: -1,
+          submissionDetailsHttpStatus: 0,
+          inLocalReceipts: Boolean(row),
+        });
+        continue;
+      }
+
+      if (madeLiveCall) await sleep(400);
+      madeLiveCall = true;
+      const row = localRowByUuid.get(targetUuid.toLowerCase()) || null;
+      const docNoEta = cleanField(row?.docNoEta);
+      const submissionId = cleanField(row?.submissionId);
+      const parsedNum = parseReceiptNumber(docNoEta);
+      const bCodeLocal =
+        row?.branchCode !== null && row?.branchCode !== undefined
+          ? Number(row.branchCode)
+          : parsedNum.branchCode;
+
+      const receiptDetRes = await step2FetchJson(
+        token,
+        `/api/v1/receipts/${encodeURIComponent(targetUuid)}/details`,
+        {
+          timeoutMs: 10_000,
+          maxRetries: 2,
+          backoffMs: 2_000,
+          retryOnTimeout: true,
+          retry500: true,
+          telemetry,
+        }
+      );
+
+      if (receiptDetRes.ok && receiptDetRes.json?.receipt) {
+        const rec = receiptDetRes.json.receipt;
+        const rn = cleanField(rec.receiptNumber) || docNoEta;
+        const parsedRn = parseReceiptNumber(rn);
+        const posSerial = cleanField(
+          rec.seller?.deviceSerialNumber || receiptDetRes.json.deviceSerialNumber
+        );
+        const bCode = resolveStep2BranchCode(rn, posSerial, branchCodesBySerial) ?? bCodeLocal;
+        const status = cleanField(rec.status) || (rec.longId ? "Valid" : "Unknown");
+        if (status.toLowerCase() === "valid") {
+          const validItem = {
+            docNo:
+              parsedRn.docNo ||
+              (row?.docNo !== null && row?.docNo !== undefined ? String(row.docNo) : null),
+            receiptNumber: rn,
+            branchCode: bCode,
+            branchName: getBranchName(bCode),
+            posSerialNumber: normalizeBranchPosSerial(bCode, posSerial),
+            uuid: cleanField(rec.uuid) || targetUuid,
+            submissionUuid: cleanField(receiptDetRes.json.submissionUuid || submissionId),
+            dateTimeIssued: cleanField(receiptDetRes.json.dateTimeIssued || rec.dateTimeIssued),
+            totalAmount: round2(rec.totalAmount ?? row?.total ?? 0),
+            status: "Valid",
+          };
+          setCachedValidReceipt(validItem.uuid, validItem);
+          resolvedValid.push(validItem);
+          continue;
+        }
+      }
+
+      let subDetRes = { ok: false, status: 0, json: null };
+      let resolvedViaSub = false;
+      if ((receiptDetRes.status === 404 || receiptDetRes.status === 500) && submissionId) {
+        await sleep(400);
+        subDetRes = await step2FetchJson(
+          token,
+          `/api/v1/receiptsubmissions/${encodeURIComponent(submissionId)}/details?PageNo=1&PageSize=20`,
+          {
+            timeoutMs: 10_000,
+            maxRetries: 2,
+            backoffMs: 2_000,
+            retryOnTimeout: true,
+            retry404: true,
+            retry500: true,
+            telemetry,
+          }
+        );
+        if (subDetRes.ok && Array.isArray(subDetRes.json?.receipts)) {
+          const matched =
+            subDetRes.json.receipts.find(
+              (r) =>
+                cleanField(r.uuid).toLowerCase() === targetUuid.toLowerCase() ||
+                (docNoEta && cleanField(r.receiptNumber) === docNoEta)
+            ) || subDetRes.json.receipts[0];
+          if (matched) {
+            const rn = cleanField(matched.receiptNumber) || docNoEta;
+            const parsedRn = parseReceiptNumber(rn);
+            const posSerial = cleanField(
+              matched.deviceSerialNumber || subDetRes.json.deviceSerialNumber
+            );
+            const bCode = resolveStep2BranchCode(rn, posSerial, branchCodesBySerial) ?? bCodeLocal;
+            const recUuid = cleanField(matched.uuid) || targetUuid;
+            const status = cleanField(matched.status) || "Unknown";
+
+            if (status.toLowerCase() !== "valid") {
+              resolvedInvalid.push({
+                docNo: parsedRn.docNo,
+                receiptNumber: rn,
+                branchCode: bCode,
+                posSerialNumber: normalizeBranchPosSerial(bCode, posSerial),
+                uuid: recUuid,
+                submissionUuid: submissionId,
+                dateTimeIssued: cleanField(matched.dateTimeIssued),
+                dateTimeReceived: cleanField(
+                  matched.dateTimeReceived || subDetRes.json.dateTimeReceived
+                ),
+                totalAmount: round2(matched.totalAmount ?? row?.total ?? 0),
+                status,
+                errors: normalizeStep2EtaErrors(matched.errors),
+                inLocalReceipts: Boolean(row),
+                inLocalReceiptsErr:
+                  localErrUuidSet.has(recUuid.toLowerCase()) || localErrDocSet.has(rn),
+              });
+            } else {
+              const validItem = {
+                docNo: parsedRn.docNo,
+                receiptNumber: rn,
+                branchCode: bCode,
+                branchName: getBranchName(bCode),
+                posSerialNumber: normalizeBranchPosSerial(bCode, posSerial),
+                uuid: recUuid,
+                submissionUuid: submissionId,
+                dateTimeIssued: cleanField(matched.dateTimeIssued),
+                totalAmount: round2(matched.totalAmount ?? row?.total ?? 0),
+                status: "Valid",
+              };
+              setCachedValidReceipt(validItem.uuid, validItem);
+              resolvedValid.push(validItem);
+            }
+            resolvedViaSub = true;
+          }
+        }
+      }
+
+      if (!resolvedViaSub) {
+        stillUnverified.push({
+          docNo:
+            parsedNum.docNo ||
+            (row?.docNo !== null && row?.docNo !== undefined ? String(row.docNo) : null),
+          receiptNumber: docNoEta || targetUuid,
+          uuid: targetUuid,
+          submissionId,
+          branchCode: bCodeLocal,
+          branchName: getBranchName(bCodeLocal),
+          totalAmount:
+            row?.total !== null && row?.total !== undefined ? round2(row.total) : null,
+          receiptDetailsHttpStatus: receiptDetRes.status,
+          submissionDetailsHttpStatus: subDetRes.status,
+          inLocalReceipts: Boolean(row),
+        });
+      }
+    }
+
+    const durationMs = Date.now() - recheckStartMs;
+    const etaUpstreamError =
+      upstreamFailures.length > 0
+        ? {
+            endpoint: upstreamFailures[0].endpoint,
+            status: upstreamFailures[0].status,
+            message: upstreamFailures[0].message,
+            failures: upstreamFailures,
+          }
+        : null;
+
+    const targetedResult = {
+      date: targetDate,
+      targetedRecheck: true,
+      requestedUuidsCount: normalizedUuids.length,
+      resolvedValid,
+      resolvedInvalid,
+      stillUnverified,
+      meta: {
+        mode: "READ_ONLY",
+        recheckedCount: normalizedUuids.length,
+        resolvedValidCount: resolvedValid.length,
+        resolvedInvalidCount: resolvedInvalid.length,
+        stillUnverifiedCount: stillUnverified.length,
+        validCacheHits,
+        durationMs,
+        elapsedMs: durationMs,
+        etaUpstreamError,
+        httpTelemetry: telemetry,
+      },
+    };
+
+    if (!hasBranchFilter) {
+      mergeTargetedRecheckIntoCache(targetDate, targetedResult);
+    }
+
+    return targetedResult;
+  }
+
+  // Cache-first fast path for full-day audit (unless ?force=1)
+  if (!hasBranchFilter && !force) {
+    let cachedDay = readStep2DayCache(rawDate);
+    if (cachedDay && cachedDay.data) {
+      if (ack && cachedDay.hasNewUpdate) {
+        cachedDay = acknowledgeStep2DayUpdate(rawDate) || cachedDay;
+      }
+      const syncMeta = readSyncMeta();
+      return {
+        ...cachedDay.data,
+        meta: {
+          ...(cachedDay.data.meta || {}),
+          cache: {
+            hit: true,
+            status: cachedDay.status,
+            updatedAt: cachedDay.updatedAt,
+            lastAttemptAt: cachedDay.lastAttemptAt,
+            lastAttemptStatus: cachedDay.lastAttemptStatus,
+            hasNewUpdate: Boolean(cachedDay.hasNewUpdate),
+            lastSyncRunAt: syncMeta.lastSyncRunAt,
+            syncStatus: syncMeta.syncStatus,
+          },
+        },
+      };
+    }
+  }
+
+  const cacheKey = `step2-portal-audit:${rawDate}:${hasBranchFilter ? filterBranchCode : "all"}`;
+  if (force) {
+    etaLiveCache.delete(cacheKey);
+  }
+
+  const freshResult = await withLiveCacheAndDedup(
+    cacheKey,
+    async () => {
+    const auditStartMs = Date.now();
+    const BACKFILL_BUDGET_MS = 15_000;
+    const SEARCH_BUDGET_MS = 6_000;
+    const OVERALL_SOFT_LIMIT_MS = 17_000;
+    let validCacheHits = 0;
+    const upstreamFailures = [];
+
+    const targetDate = rawDate;
+    const prevDate = addDaysYmd(targetDate, -1);
+    const nextDate = addDaysYmd(targetDate, 1);
+    const fromWindow = addDaysYmd(targetDate, -2);
+    const afterNext = addDaysYmd(targetDate, 2);
+
+    let tokenError = null;
+    const [etaPool, mainPool, token] = await Promise.all([
+      getEtaPool(),
+      getPool(),
+      getCachedEtaAccessToken({ timeoutMs: 5_000, maxRetries: 1 }).catch((err) => {
+        tokenError = err;
+        return null;
+      }),
+    ]);
+
+    if (!token) {
+      upstreamFailures.push({
+        endpoint: "/connect/token",
+        status: Number(tokenError?.statusCode) || -1,
+        message: tokenError?.message || "ETA token request failed or timed out",
+      });
+    }
+
+    // 1. Metadata & Local SQL queries (WITH (NOLOCK) strictly read-only)
+    const recTargetReq = createEtaRequest(etaPool);
+    recTargetReq.input("targetDate", sql.Date, targetDate);
+    recTargetReq.input("nextDate", sql.Date, nextDate);
+    if (hasBranchFilter) recTargetReq.input("branchCode", sql.Int, filterBranchCode);
+
+    const recRecentReq = createEtaRequest(etaPool);
+    recRecentReq.input("fromWindow", sql.Date, fromWindow);
+    recRecentReq.input("afterNext", sql.Date, afterNext);
+
+    const errTargetReq = createEtaRequest(etaPool);
+    errTargetReq.input("targetDate", sql.Date, targetDate);
+    errTargetReq.input("nextDate", sql.Date, nextDate);
+    if (hasBranchFilter) errTargetReq.input("branchCode", sql.Int, filterBranchCode);
+
+    const errFallbackReq = createEtaRequest(etaPool);
+    errFallbackReq.input("targetDate", sql.Date, targetDate);
+    errFallbackReq.input("nextDate", sql.Date, nextDate);
+    if (hasBranchFilter) errFallbackReq.input("branchCode", sql.Int, filterBranchCode);
+
+    const errRecentReq = createEtaRequest(etaPool);
+    errRecentReq.input("fromWindow", sql.Date, fromWindow);
+    errRecentReq.input("afterNext", sql.Date, afterNext);
+
+    const [
+      nameByBranch,
+      pcPosRes,
+      recTargetRes,
+      recRecentRes,
+      errTargetRes,
+      errFallbackRes,
+      errRecentRes,
+    ] = await Promise.all([
+      buildBranchNameMap(mainPool, etaPool),
+      createEtaRequest(etaPool).query(`
+        SELECT Branch_Code AS branchCode, pc_name AS pcName, posserial, stop, [type]
+        FROM dbo.PC_Pos WITH (NOLOCK)
+        ORDER BY CASE WHEN (stop = 0 OR stop IS NULL) THEN 0 ELSE 1 END, id ASC;
+      `),
+      recTargetReq.query(`
+        SELECT
+          Branch_Code AS branchCode,
+          Doc_no AS docNo,
+          Doc_no_ETA AS docNoEta,
+          uuid,
+          submissionId,
+          Total AS total
+        FROM dbo.receipts WITH (NOLOCK)
+        WHERE [Date] >= @targetDate AND [Date] < @nextDate
+          ${hasBranchFilter ? "AND Branch_Code = @branchCode" : ""};
+      `),
+      recRecentReq.query(`
+        SELECT
+          CONVERT(varchar(10), [Date], 23) AS recDate,
+          Branch_Code AS branchCode,
+          Doc_no_ETA AS docNoEta,
+          uuid
+        FROM dbo.receipts WITH (NOLOCK)
+        WHERE [Date] >= @fromWindow AND [Date] < @afterNext;
+      `),
+      errTargetReq.query(`
+        WITH Ranked AS (
+          SELECT
+            id,
+            Doc_no AS docNo,
+            Doc_no_ETA AS docNoEta,
+            CONVERT(varchar(10), [Date], 23) AS errDate,
+            Branch_Code AS branchCode,
+            uuid,
+            submissionId,
+            Total AS total,
+            documentType,
+            CAST(details AS nvarchar(max)) AS details,
+            CASE WHEN Total IS NULL THEN CAST([JSON] AS nvarchar(max)) ELSE NULL END AS rawJson,
+            ROW_NUMBER() OVER (PARTITION BY Doc_no_ETA ORDER BY id DESC) AS rn,
+            COUNT(*) OVER (PARTITION BY Doc_no_ETA) AS attempts
+          FROM dbo.receipts_err WITH (NOLOCK)
+          WHERE [Date] >= @targetDate AND [Date] < @nextDate
+            ${hasBranchFilter ? "AND Branch_Code = @branchCode" : ""}
+        )
+        SELECT *
+        FROM Ranked
+        WHERE rn = 1
+        ORDER BY branchCode, docNoEta;
+      `),
+      errFallbackReq.query(`
+        WITH NonEmpty AS (
+          SELECT
+            Doc_no_ETA AS docNoEta,
+            CAST(details AS nvarchar(max)) AS details,
+            ROW_NUMBER() OVER (PARTITION BY Doc_no_ETA ORDER BY id DESC) AS rn
+          FROM dbo.receipts_err WITH (NOLOCK)
+          WHERE [Date] >= @targetDate AND [Date] < @nextDate
+            AND details IS NOT NULL AND DATALENGTH(details) > 0
+            ${hasBranchFilter ? "AND Branch_Code = @branchCode" : ""}
+        )
+        SELECT docNoEta, details
+        FROM NonEmpty
+        WHERE rn = 1;
+      `),
+      errRecentReq.query(`
+        WITH Ranked AS (
+          SELECT
+            CONVERT(varchar(10), [Date], 23) AS errDate,
+            Branch_Code AS branchCode,
+            Doc_no_ETA AS docNoEta,
+            uuid,
+            submissionId,
+            CAST(details AS nvarchar(max)) AS details,
+            ROW_NUMBER() OVER (PARTITION BY Doc_no_ETA ORDER BY id DESC) AS rn
+          FROM dbo.receipts_err WITH (NOLOCK)
+          WHERE [Date] >= @fromWindow AND [Date] < @afterNext
+        )
+        SELECT errDate, branchCode, docNoEta, uuid, submissionId, details
+        FROM Ranked
+        WHERE rn = 1;
+      `),
+    ]);
+
+    const branchCodesBySerial = new Map();
+    const posSerialsByBranch = new Map();
+    for (const r of pcPosRes.recordset || []) {
+      if (r.branchCode === null || r.branchCode === undefined) continue;
+      const code = Number(r.branchCode);
+      const rawSerial = cleanField(r.posserial);
+      const normSerial = normalizeBranchPosSerial(code, rawSerial);
+      if (normSerial) {
+        const upper = normSerial.toUpperCase();
+        if (!branchCodesBySerial.has(upper)) branchCodesBySerial.set(upper, []);
+        if (!branchCodesBySerial.get(upper).includes(code)) {
+          branchCodesBySerial.get(upper).push(code);
+        }
+        if (!posSerialsByBranch.has(code)) posSerialsByBranch.set(code, new Set());
+        posSerialsByBranch.get(code).add(normSerial);
+      }
+      if (rawSerial && rawSerial.toUpperCase() !== normSerial.toUpperCase()) {
+        const upperRaw = rawSerial.toUpperCase();
+        if (!branchCodesBySerial.has(upperRaw)) branchCodesBySerial.set(upperRaw, []);
+        if (!branchCodesBySerial.get(upperRaw).includes(code)) {
+          branchCodesBySerial.get(upperRaw).push(code);
+        }
+      }
+    }
+
+    const getBranchName = (code) => {
+      if (code === null || code === undefined) return "غير معروف";
+      return nameByBranch.get(Number(code)) || `فرع ${code}`;
+    };
+
+    const nonEmptyDetailsByDoc = new Map();
+    for (const r of errFallbackRes.recordset || []) {
+      nonEmptyDetailsByDoc.set(cleanField(r.docNoEta), r.details);
+    }
+
+    const localRecByDocNoEta = new Map();
+    const localRecByUuid = new Map();
+    for (const r of recRecentRes.recordset || []) {
+      const doc = cleanField(r.docNoEta);
+      const uuid = cleanField(r.uuid).toLowerCase();
+      if (doc) localRecByDocNoEta.set(doc, r);
+      if (uuid) localRecByUuid.set(uuid, r);
+    }
+
+    const localTargetByBranchCount = new Map();
+    for (const r of recTargetRes.recordset || []) {
+      if (r.branchCode === null || r.branchCode === undefined) continue;
+      const bCode = Number(r.branchCode);
+      localTargetByBranchCount.set(bCode, (localTargetByBranchCount.get(bCode) || 0) + 1);
+    }
+
+    const localErrByDocNoEta = new Map();
+    const localErrByUuid = new Map();
+    for (const r of errRecentRes.recordset || []) {
+      const doc = cleanField(r.docNoEta);
+      const uuid = cleanField(r.uuid).toLowerCase();
+      const parsedErr = parseStep2LocalErrDetails(r.details);
+      const info = {
+        errDate: cleanField(r.errDate),
+        docNoEta: doc,
+        uuid: cleanField(r.uuid),
+        errorCodes: parsedErr.errorCodes,
+        errorMessage: parsedErr.errorMessage,
+      };
+      if (doc) localErrByDocNoEta.set(doc, info);
+      if (uuid) localErrByUuid.set(uuid, info);
+    }
+
+    // 2. ETA Live Fetch (read-only, sequential concurrency=1, 400ms pacing, bounded from auditStartMs)
+    const telemetry = {
+      totalCalls: 0,
+      http500Count: 0,
+      timeoutOrSocketCount: 0,
+      recoveredOnRetryCount: 0,
+    };
+
+    const searchSubWindows = [
+      [`${prevDate}T22:00:00Z`, `${targetDate}T11:59:59Z`],
+      [`${targetDate}T12:00:00Z`, `${targetDate}T15:59:59Z`],
+      [`${targetDate}T16:00:00Z`, `${targetDate}T21:59:59Z`],
+      [`${targetDate}T22:00:00Z`, `${nextDate}T06:00:00Z`],
+    ];
+
+    const searchDeadlineMs = Math.min(Date.now() + SEARCH_BUDGET_MS, auditStartMs + 11_000);
+    const allValidByUuid = new Map();
+    if (token) {
+      for (let i = 0; i < searchSubWindows.length; i++) {
+        if (Date.now() >= searchDeadlineMs - 500) break;
+        if (i > 0) await sleep(400);
+        const [fromIso, toIso] = searchSubWindows[i];
+        const subReceipts = await fetchStep2SearchWindow(token, fromIso, toIso, telemetry, 25, {
+          timeoutMs: 5_000,
+          maxRetries: 1,
+          backoffMs: 800,
+          deadlineMs: searchDeadlineMs,
+          upstreamFailures,
+        });
+        for (const r of subReceipts) {
+          const key = cleanField(r.uuid).toLowerCase() || cleanField(r.receiptNumber);
+          if (key && !allValidByUuid.has(key)) {
+            allValidByUuid.set(key, r);
+          }
+        }
+      }
+    }
+
+    const validForTargetDate = [];
+    for (const r of allValidByUuid.values()) {
+      const issued = cleanField(r.dateTimeIssued);
+      const issuedUtcDate = issued.slice(0, 10);
+      const issuedCairoDate = toCairoDateYmd(issued);
+      const parsedNum = parseReceiptNumber(r.receiptNumber);
+      const bCode = resolveStep2BranchCode(r.receiptNumber, r.posSerialNumber, branchCodesBySerial);
+
+      const matchesCairoDay = issuedCairoDate === targetDate;
+      const matchesLateUtcSameBusinessDate =
+        issuedUtcDate === targetDate &&
+        issued >= `${targetDate}T22:00:00Z` &&
+        parsedNum.receiptDate === targetDate;
+
+      if (!matchesCairoDay && !matchesLateUtcSameBusinessDate) continue;
+      if (hasBranchFilter && bCode !== filterBranchCode) continue;
+
+      const validEntry = {
+        receiptNumber: cleanField(r.receiptNumber),
+        docNo: parsedNum.docNo,
+        uuid: cleanField(r.uuid),
+        submissionUuid: cleanField(r.submissionUuid),
+        branchCode: bCode,
+        posSerialNumber: normalizeBranchPosSerial(bCode, r.posSerialNumber),
+        dateTimeIssued: issued,
+        totalAmount: Number(r.totalAmount ?? 0),
+        status: cleanField(r.status) || "Valid",
+        includedVia: matchesCairoDay ? "cairo_day" : "utc_22_24_same_receipt_date",
+      };
+      if (validEntry.status.toLowerCase() === "valid") {
+        setCachedValidReceipt(validEntry.uuid, validEntry);
+      }
+      validForTargetDate.push(validEntry);
+    }
+
+    // 3. Async Invalid Submissions (last 30 days)
+    const invalidSubmissionsAll = [];
+    let invMeta = null;
+    let invTotalPages = 1;
+    if (token) {
+      for (let p = 1; p <= invTotalPages && p <= 10; p++) {
+        const invRemaining = auditStartMs + 15_000 - Date.now();
+        if (invRemaining <= 500) break;
+        await sleep(400);
+        const res = await step2FetchJson(
+          token,
+          `/api/v1/receiptsubmissions/recent?Status=Invalid&SortBy=DateTimeReceived&SortDir=Desc&PageNo=${p}&PageSize=50`,
+          {
+            timeoutMs: Math.max(1_000, Math.min(4_500, invRemaining - 400)),
+            maxRetries: invRemaining > 6_000 ? 1 : 0,
+            backoffMs: 800,
+            retryOnTimeout: invRemaining > 6_000,
+            retry500: invRemaining > 6_000,
+            telemetry,
+          }
+        );
+        if (res.status === 404) break;
+        if (!res.ok) {
+          upstreamFailures.push({
+            endpoint: "/api/v1/receiptsubmissions/recent",
+            status: res.status,
+            message:
+              res.json?.message ||
+              (res.status === -1 ? "Timeout or socket error" : `HTTP ${res.status}`),
+          });
+          break;
+        }
+        const subs = Array.isArray(res.json?.submissions) ? res.json.submissions : [];
+        invalidSubmissionsAll.push(...subs);
+        if (res.json?.metadata) {
+          invMeta = res.json.metadata;
+          invTotalPages = Math.max(1, Number(res.json.metadata.totalPages ?? 1));
+        } else {
+          break;
+        }
+      }
+    }
+
+    const relevantInvSubs = invalidSubmissionsAll.filter(
+      (s) => String(s.dateTimeReceived ?? "") >= `${prevDate}T00:00:00Z`
+    );
+
+    const invalidReceiptsForDate = [];
+    const invalidSubmissionsDetailsFailed = [];
+
+    for (let i = 0; i < relevantInvSubs.length; i++) {
+      const sub = relevantInvSubs[i];
+      const invRemaining = auditStartMs + 15_000 - Date.now();
+      if (invRemaining <= 500) {
+        invalidSubmissionsDetailsFailed.push({
+          submissionUuid: cleanField(sub.submissionUuid),
+          dateTimeReceived: cleanField(sub.dateTimeReceived),
+          posSerialNumber: cleanField(sub.posSerialNumber),
+          httpStatus: -2,
+        });
+        continue;
+      }
+      await sleep(400);
+      const det = await step2FetchJson(
+        token,
+        `/api/v1/receiptsubmissions/${encodeURIComponent(sub.submissionUuid)}/details?PageNo=1&PageSize=100`,
+        {
+          timeoutMs: Math.max(1_000, Math.min(4_500, invRemaining - 400)),
+          maxRetries: invRemaining > 6_000 ? 1 : 0,
+          backoffMs: 800,
+          retryOnTimeout: invRemaining > 6_000,
+          retry404: invRemaining > 6_000,
+          retry500: invRemaining > 6_000,
+          telemetry,
+        }
+      );
+      if (!det.ok) {
+        invalidSubmissionsDetailsFailed.push({
+          submissionUuid: cleanField(sub.submissionUuid),
+          dateTimeReceived: cleanField(sub.dateTimeReceived),
+          posSerialNumber: cleanField(sub.posSerialNumber),
+          httpStatus: det.status,
+        });
+        continue;
+      }
+      const subReceipts = Array.isArray(det.json?.receipts) ? det.json.receipts : [];
+      for (const r of subReceipts) {
+        if (cleanField(r.status).toLowerCase() === "valid") continue;
+        const parsedNum = parseReceiptNumber(r.receiptNumber);
+        const posSerial = cleanField(r.deviceSerialNumber || sub.posSerialNumber);
+        const bCode = resolveStep2BranchCode(r.receiptNumber, posSerial, branchCodesBySerial);
+        const issued = cleanField(r.dateTimeIssued);
+        const issuedUtcDate = issued.slice(0, 10);
+        const issuedCairoDate = toCairoDateYmd(issued);
+
+        const matchesDate =
+          issuedCairoDate === targetDate ||
+          (issuedUtcDate === targetDate &&
+            issuedCairoDate !== prevDate &&
+            parsedNum.receiptDate === targetDate);
+        if (!matchesDate) continue;
+        if (hasBranchFilter && bCode !== filterBranchCode) continue;
+
+        const uuid = cleanField(r.uuid);
+        const docNoEta = cleanField(r.receiptNumber);
+        const inLocalReceipts =
+          localRecByUuid.has(uuid.toLowerCase()) || localRecByDocNoEta.has(docNoEta);
+        const inLocalReceiptsErr =
+          localErrByUuid.has(uuid.toLowerCase()) || localErrByDocNoEta.has(docNoEta);
+
+        invalidReceiptsForDate.push({
+          docNo: parsedNum.docNo,
+          receiptNumber: docNoEta,
+          branchCode: bCode,
+          posSerialNumber: normalizeBranchPosSerial(bCode, posSerial),
+          uuid,
+          submissionUuid: cleanField(sub.submissionUuid),
+          dateTimeIssued: issued,
+          dateTimeReceived: cleanField(r.dateTimeReceived || sub.dateTimeReceived),
+          totalAmount: round2(r.totalAmount ?? 0),
+          status: cleanField(r.status) || "Invalid",
+          errors: normalizeStep2EtaErrors(r.errors),
+          inLocalReceipts,
+          inLocalReceiptsErr,
+        });
+      }
+    }
+
+    // 4. UUID Backfill for ELK-omitted dbo.receipts rows (concurrency = 2 with timeout retry)
+    const seenValidUuids = new Set(validForTargetDate.map((r) => r.uuid.toLowerCase()).filter(Boolean));
+    const seenValidDocs = new Set(validForTargetDate.map((r) => r.receiptNumber).filter(Boolean));
+    const seenInvalidUuids = new Set(
+      invalidReceiptsForDate.map((r) => r.uuid.toLowerCase()).filter(Boolean)
+    );
+    const seenInvalidDocs = new Set(
+      invalidReceiptsForDate.map((r) => r.receiptNumber).filter(Boolean)
+    );
+
+    const missingLocalRows = (recTargetRes.recordset || []).filter((row) => {
+      const uuidLower = cleanField(row.uuid).toLowerCase();
+      const docNoEta = cleanField(row.docNoEta);
+      if (uuidLower && (seenValidUuids.has(uuidLower) || seenInvalidUuids.has(uuidLower))) {
+        return false;
+      }
+      if (docNoEta && (seenValidDocs.has(docNoEta) || seenInvalidDocs.has(docNoEta))) {
+        return false;
+      }
+      return Boolean(uuidLower || docNoEta);
+    });
+
+    const unverifiedLocalReceipts = [];
+    let backfilledCount = 0;
+
+    if (missingLocalRows.length > 0) {
+      // Strictly sequential execution (CONCURRENCY = 1, 400ms pacing, 15s inline budget cap)
+      const effectiveBackfillBudgetMs = Math.min(
+        BACKFILL_BUDGET_MS,
+        Math.max(0, auditStartMs + OVERALL_SOFT_LIMIT_MS - Date.now())
+      );
+      const backfillStartMs = Date.now();
+      let madeBackfillCall = false;
+
+      for (let idx = 0; idx < missingLocalRows.length; idx++) {
+        const row = missingLocalRows[idx];
+        const uuid = cleanField(row.uuid);
+        const docNoEta = cleanField(row.docNoEta);
+        const submissionId = cleanField(row.submissionId);
+        const parsedNum = parseReceiptNumber(docNoEta);
+        const bCodeLocal =
+          row.branchCode !== null && row.branchCode !== undefined
+            ? Number(row.branchCode)
+            : parsedNum.branchCode;
+
+        // Check in-memory per-UUID Valid cache BEFORE budget check and skip ETA network call
+        const cachedValid = getCachedValidReceipt(uuid);
+        if (cachedValid) {
+          validCacheHits += 1;
+          const validEntry = {
+            receiptNumber: cachedValid.receiptNumber || docNoEta,
+            docNo:
+              cachedValid.docNo ||
+              parsedNum.docNo ||
+              (row.docNo !== null && row.docNo !== undefined ? String(row.docNo) : null),
+            uuid: cachedValid.uuid || uuid,
+            submissionUuid: cachedValid.submissionUuid || submissionId,
+            branchCode: cachedValid.branchCode ?? bCodeLocal,
+            posSerialNumber: cachedValid.posSerialNumber || "",
+            dateTimeIssued: cachedValid.dateTimeIssued || "",
+            totalAmount: Number(cachedValid.totalAmount ?? row.total ?? 0),
+            status: "Valid",
+            includedVia: "valid_uuid_cache",
+          };
+          validForTargetDate.push(validEntry);
+          seenValidUuids.add(validEntry.uuid.toLowerCase());
+          seenValidDocs.add(validEntry.receiptNumber);
+          backfilledCount += 1;
+          continue;
+        }
+
+        if (!token) {
+          unverifiedLocalReceipts.push({
+            docNo:
+              parsedNum.docNo ||
+              (row.docNo !== null && row.docNo !== undefined ? String(row.docNo) : null),
+            receiptNumber: docNoEta,
+            uuid,
+            submissionId,
+            branchCode: bCodeLocal,
+            branchName: getBranchName(bCodeLocal),
+            totalAmount: row.total !== null && row.total !== undefined ? round2(row.total) : null,
+            receiptDetailsHttpStatus: -1,
+            submissionDetailsHttpStatus: 0,
+            inLocalReceipts: true,
+          });
+          continue;
+        }
+
+        const remainingMs = effectiveBackfillBudgetMs - (Date.now() - backfillStartMs);
+        if (remainingMs <= 600) {
+          unverifiedLocalReceipts.push({
+            docNo:
+              parsedNum.docNo ||
+              (row.docNo !== null && row.docNo !== undefined ? String(row.docNo) : null),
+            receiptNumber: docNoEta,
+            uuid,
+            submissionId,
+            branchCode: bCodeLocal,
+            branchName: getBranchName(bCodeLocal),
+            totalAmount: row.total !== null && row.total !== undefined ? round2(row.total) : null,
+            receiptDetailsHttpStatus: -2,
+            submissionDetailsHttpStatus: 0,
+            inLocalReceipts: true,
+          });
+          continue;
+        }
+
+        if (madeBackfillCall) await sleep(400);
+        madeBackfillCall = true;
+
+        const callTimeoutMs = Math.max(500, Math.min(5_000, remainingMs - 400));
+        const callRetries = remainingMs > 7_000 ? 1 : 0;
+
+        let receiptDetRes = { ok: false, status: 0, json: null };
+        if (uuid) {
+          receiptDetRes = await step2FetchJson(
+            token,
+            `/api/v1/receipts/${encodeURIComponent(uuid)}/details`,
+            {
+              timeoutMs: callTimeoutMs,
+              maxRetries: callRetries,
+              backoffMs: 1_000,
+              retryOnTimeout: callRetries > 0,
+              retry500: callRetries > 0,
+              telemetry,
+            }
+          );
+        }
+
+        if (receiptDetRes.ok && receiptDetRes.json?.receipt) {
+          const rec = receiptDetRes.json.receipt;
+          const rn = cleanField(rec.receiptNumber) || docNoEta;
+          const parsedRn = parseReceiptNumber(rn);
+          const posSerial = cleanField(
+            rec.seller?.deviceSerialNumber || receiptDetRes.json.deviceSerialNumber
+          );
+          const bCode = resolveStep2BranchCode(rn, posSerial, branchCodesBySerial) ?? bCodeLocal;
+          const issued = cleanField(receiptDetRes.json.dateTimeIssued || rec.dateTimeIssued);
+          const status = cleanField(rec.status) || (rec.longId ? "Valid" : "Unknown");
+          const recUuid = cleanField(rec.uuid) || uuid;
+          const totalAmount = Number(rec.totalAmount ?? row.total ?? 0);
+
+          if (status.toLowerCase() === "valid") {
+            const validEntry = {
+              receiptNumber: rn,
+              docNo:
+                parsedRn.docNo ||
+                (row.docNo !== null && row.docNo !== undefined ? String(row.docNo) : null),
+              uuid: recUuid,
+              submissionUuid: cleanField(receiptDetRes.json.submissionUuid || submissionId),
+              branchCode: bCode,
+              posSerialNumber: normalizeBranchPosSerial(bCode, posSerial),
+              dateTimeIssued: issued,
+              totalAmount,
+              status,
+              includedVia: "uuid_details_backfill",
+            };
+            setCachedValidReceipt(recUuid, validEntry);
+            validForTargetDate.push(validEntry);
+            seenValidUuids.add(recUuid.toLowerCase());
+            seenValidDocs.add(rn);
+            backfilledCount += 1;
+            continue;
+          }
+        }
+
+        let subDetRes = { ok: false, status: 0, json: null };
+        let resolvedViaSub = false;
+        const subRemainingMs = effectiveBackfillBudgetMs - (Date.now() - backfillStartMs);
+        if (
+          (receiptDetRes.status === 404 || receiptDetRes.status === 500) &&
+          submissionId &&
+          subRemainingMs > 1_000
+        ) {
+          await sleep(400);
+          subDetRes = await step2FetchJson(
+            token,
+            `/api/v1/receiptsubmissions/${encodeURIComponent(submissionId)}/details?PageNo=1&PageSize=20`,
+            {
+              timeoutMs: Math.max(500, Math.min(5_000, subRemainingMs - 400)),
+              maxRetries: subRemainingMs > 7_000 ? 1 : 0,
+              backoffMs: 1_000,
+              retryOnTimeout: subRemainingMs > 7_000,
+              retry404: subRemainingMs > 7_000,
+              retry500: subRemainingMs > 7_000,
+              telemetry,
+            }
+          );
+          if (subDetRes.ok && Array.isArray(subDetRes.json?.receipts)) {
+            const matched =
+              subDetRes.json.receipts.find(
+                (r) =>
+                  (uuid && cleanField(r.uuid).toLowerCase() === uuid.toLowerCase()) ||
+                  (docNoEta && cleanField(r.receiptNumber) === docNoEta)
+              ) || subDetRes.json.receipts[0];
+            if (matched) {
+              const rn = cleanField(matched.receiptNumber) || docNoEta;
+              const parsedRn = parseReceiptNumber(rn);
+              const posSerial = cleanField(
+                matched.deviceSerialNumber || subDetRes.json.deviceSerialNumber
+              );
+              const bCode =
+                resolveStep2BranchCode(rn, posSerial, branchCodesBySerial) ?? bCodeLocal;
+              const recUuid = cleanField(matched.uuid) || uuid;
+              const status = cleanField(matched.status) || "Unknown";
+
+              if (status.toLowerCase() !== "valid") {
+                invalidReceiptsForDate.push({
+                  docNo: parsedRn.docNo,
+                  receiptNumber: rn,
+                  branchCode: bCode,
+                  posSerialNumber: normalizeBranchPosSerial(bCode, posSerial),
+                  uuid: recUuid,
+                  submissionUuid: submissionId,
+                  dateTimeIssued: cleanField(matched.dateTimeIssued),
+                  dateTimeReceived: cleanField(
+                    matched.dateTimeReceived || subDetRes.json.dateTimeReceived
+                  ),
+                  totalAmount: round2(matched.totalAmount ?? row.total ?? 0),
+                  status,
+                  errors: normalizeStep2EtaErrors(matched.errors),
+                  inLocalReceipts: true,
+                  inLocalReceiptsErr:
+                    localErrByUuid.has(recUuid.toLowerCase()) || localErrByDocNoEta.has(rn),
+                });
+                seenInvalidUuids.add(recUuid.toLowerCase());
+                seenInvalidDocs.add(rn);
+              } else {
+                const validEntry = {
+                  receiptNumber: rn,
+                  docNo: parsedRn.docNo,
+                  uuid: recUuid,
+                  submissionUuid: submissionId,
+                  branchCode: bCode,
+                  posSerialNumber: normalizeBranchPosSerial(bCode, posSerial),
+                  dateTimeIssued: cleanField(matched.dateTimeIssued),
+                  totalAmount: Number(matched.totalAmount ?? row.total ?? 0),
+                  status: "Valid",
+                  includedVia: "submission_details_backfill",
+                };
+                setCachedValidReceipt(recUuid, validEntry);
+                validForTargetDate.push(validEntry);
+                seenValidUuids.add(recUuid.toLowerCase());
+                seenValidDocs.add(rn);
+              }
+              backfilledCount += 1;
+              resolvedViaSub = true;
+            }
+          }
+        }
+
+        if (!resolvedViaSub) {
+          unverifiedLocalReceipts.push({
+            docNo:
+              parsedNum.docNo ||
+              (row.docNo !== null && row.docNo !== undefined ? String(row.docNo) : null),
+            receiptNumber: docNoEta,
+            uuid,
+            submissionId,
+            branchCode: bCodeLocal,
+            branchName: getBranchName(bCodeLocal),
+            totalAmount: row.total !== null && row.total !== undefined ? round2(row.total) : null,
+            receiptDetailsHttpStatus: receiptDetRes.status,
+            submissionDetailsHttpStatus: subDetRes.status,
+            inLocalReceipts: true,
+          });
+        }
+      }
+    }
+
+    // 5. Cross-check local dbo.receipts_err AFTER backfill
+    const validByReceiptNumber = new Map();
+    for (const r of validForTargetDate) validByReceiptNumber.set(r.receiptNumber, r);
+    const invalidByReceiptNumber = new Map();
+    for (const r of invalidReceiptsForDate) invalidByReceiptNumber.set(r.receiptNumber, r);
+
+    const localErrCrossCheck = (errTargetRes.recordset || []).map((row) => {
+      const docNoEta = cleanField(row.docNoEta);
+      const parsedNum = parseReceiptNumber(docNoEta);
+      const bCode =
+        row.branchCode !== null && row.branchCode !== undefined
+          ? Number(row.branchCode)
+          : parsedNum.branchCode;
+      const latestDetails = parseStep2LocalErrDetails(row.details);
+      const fallbackRaw = !latestDetails.hasDetails ? nonEmptyDetailsByDoc.get(docNoEta) : null;
+      const effectiveDetails = latestDetails.hasDetails
+        ? latestDetails
+        : parseStep2LocalErrDetails(fallbackRaw);
+      const jsonMeta = parseStep2LocalErrJsonMeta(row.rawJson);
+      const totalAmount =
+        row.total !== null && row.total !== undefined
+          ? Number(row.total)
+          : jsonMeta.totalAmount !== null
+            ? jsonMeta.totalAmount
+            : null;
+
+      const etaValidMatch = validByReceiptNumber.get(docNoEta) || null;
+      const etaInvalidMatch = invalidByReceiptNumber.get(docNoEta) || null;
+      const inLocalReceipts = localRecByDocNoEta.has(docNoEta);
+
+      let statusOnEta = "STILL_UNRESOLVED_SYNC_ERR";
+      if (etaInvalidMatch) statusOnEta = "ALSO_INVALID_ON_ETA_PORTAL";
+      else if (etaValidMatch) statusOnEta = "RESOLVED_ON_ETA_VALID";
+
+      return {
+        docNo: row.docNo !== null && row.docNo !== undefined ? String(row.docNo) : parsedNum.docNo,
+        receiptNumber: docNoEta,
+        branchCode: bCode,
+        uuid: cleanField(row.uuid),
+        dateTimeIssued: jsonMeta.dateTimeIssued || targetDate,
+        totalAmount: totalAmount !== null ? round2(totalAmount) : null,
+        attempts: Number(row.attempts ?? 1),
+        errorCodes: effectiveDetails.errorCodes,
+        errorMessage: effectiveDetails.errorMessage,
+        statusOnEta,
+        inLocalReceipts,
+      };
+    });
+
+    // 6. Per-branch aggregation
+    const branchSet = new Set();
+    for (const r of validForTargetDate) if (r.branchCode !== null) branchSet.add(r.branchCode);
+    for (const r of invalidReceiptsForDate) if (r.branchCode !== null) branchSet.add(r.branchCode);
+    for (const r of unverifiedLocalReceipts) if (r.branchCode !== null) branchSet.add(r.branchCode);
+    for (const r of localErrCrossCheck) if (r.branchCode !== null) branchSet.add(r.branchCode);
+    for (const [bCode] of localTargetByBranchCount.entries()) branchSet.add(bCode);
+
+    const branches = Array.from(branchSet)
+      .filter((bCode) => !hasBranchFilter || bCode === filterBranchCode)
+      .map((bCode) => {
+        const bValid = validForTargetDate.filter((r) => r.branchCode === bCode);
+        const bInv = invalidReceiptsForDate.filter((r) => r.branchCode === bCode);
+        const bUnv = unverifiedLocalReceipts.filter((r) => r.branchCode === bCode);
+        const bErr = localErrCrossCheck.filter((r) => r.branchCode === bCode);
+
+        const errorCounts = new Map();
+        for (const inv of bInv) {
+          const codes = new Set(inv.errors.map((e) => e.code).filter(Boolean));
+          for (const c of codes) {
+            const key = `ETA::${c}`;
+            errorCounts.set(key, (errorCounts.get(key) || 0) + 1);
+          }
+        }
+        for (const le of bErr) {
+          const codes = le.errorCodes.length > 0 ? le.errorCodes : ["NO_DETAILS"];
+          for (const c of codes) {
+            const key = `LOCAL_ERR::${c}`;
+            errorCounts.set(key, (errorCounts.get(key) || 0) + 1);
+          }
+        }
+
+        const topErrorCodes = Array.from(errorCounts.entries())
+          .map(([k, count]) => {
+            const [source, code] = k.split("::");
+            return { code, source, count };
+          })
+          .sort(
+            (a, b) =>
+              (a.source === "ETA" ? 0 : 1) - (b.source === "ETA" ? 0 : 1) ||
+              b.count - a.count ||
+              a.code.localeCompare(b.code)
+          );
+
+        const serials = new Set(posSerialsByBranch.get(bCode) || []);
+        for (const r of bValid) if (r.posSerialNumber) serials.add(r.posSerialNumber);
+        for (const r of bInv) if (r.posSerialNumber) serials.add(r.posSerialNumber);
+
+        return {
+          branchCode: bCode,
+          branchName: getBranchName(bCode),
+          posSerials: Array.from(serials),
+          validCount: bValid.length,
+          validTotal: round2(bValid.reduce((s, r) => s + Number(r.totalAmount || 0), 0)),
+          localReceiptsCount: localTargetByBranchCount.get(bCode) || 0,
+          invalidCount: bInv.length,
+          invalidTotal: round2(bInv.reduce((s, r) => s + Number(r.totalAmount || 0), 0)),
+          invalidReceipts: bInv,
+          unverifiedLocalCount: bUnv.length,
+          unverifiedLocalReceipts: bUnv,
+          localErrCount: bErr.length,
+          localErrResolvedCount: bErr.filter((e) => e.statusOnEta === "RESOLVED_ON_ETA_VALID")
+            .length,
+          localErrUnresolvedCount: bErr.filter((e) => e.statusOnEta === "STILL_UNRESOLVED_SYNC_ERR")
+            .length,
+          localErrReceipts: bErr,
+          topErrorCodes,
+        };
+      })
+      .sort((a, b) => {
+        if ((b.invalidCount > 0) !== (a.invalidCount > 0)) return b.invalidCount - a.invalidCount;
+        if ((b.unverifiedLocalCount > 0) !== (a.unverifiedLocalCount > 0)) {
+          return b.unverifiedLocalCount - a.unverifiedLocalCount;
+        }
+        if (b.localErrUnresolvedCount !== a.localErrUnresolvedCount) {
+          return b.localErrUnresolvedCount - a.localErrUnresolvedCount;
+        }
+        if (b.localErrCount !== a.localErrCount) return b.localErrCount - a.localErrCount;
+        return a.branchCode - b.branchCode;
+      });
+
+    const totals = {
+      validCount: validForTargetDate.length,
+      validTotal: round2(validForTargetDate.reduce((s, r) => s + Number(r.totalAmount || 0), 0)),
+      localReceiptsCount: (recTargetRes.recordset || []).length,
+      invalidCount: invalidReceiptsForDate.length,
+      invalidTotal: round2(
+        invalidReceiptsForDate.reduce((s, r) => s + Number(r.totalAmount || 0), 0)
+      ),
+      unverifiedLocalCount: unverifiedLocalReceipts.length,
+      localErrCount: localErrCrossCheck.length,
+      localErrResolvedCount: localErrCrossCheck.filter(
+        (e) => e.statusOnEta === "RESOLVED_ON_ETA_VALID"
+      ).length,
+      localErrUnresolvedCount: localErrCrossCheck.filter(
+        (e) => e.statusOnEta === "STILL_UNRESOLVED_SYNC_ERR"
+      ).length,
+    };
+
+    if (upstreamFailures.length === 0 && invalidSubmissionsDetailsFailed.length > 0) {
+      const firstFail = invalidSubmissionsDetailsFailed[0];
+      upstreamFailures.push({
+        endpoint: `/api/v1/receiptsubmissions/${firstFail.submissionUuid}/details`,
+        status: firstFail.httpStatus,
+        message:
+          firstFail.httpStatus === -1 || firstFail.httpStatus === -2
+            ? "Timeout or budget exceeded while fetching invalid submission details"
+            : `HTTP ${firstFail.httpStatus}`,
+      });
+    }
+
+    const etaUpstreamError =
+      upstreamFailures.length > 0
+        ? {
+            endpoint: upstreamFailures[0].endpoint,
+            status: upstreamFailures[0].status,
+            message: upstreamFailures[0].message,
+            failures: upstreamFailures,
+          }
+        : null;
+
+    const durationMs = Date.now() - auditStartMs;
+
+    return {
+      date: targetDate,
+      totals,
+      branches,
+      meta: {
+        mode: "READ_ONLY",
+        source: "eta_portal_submissions_and_search_with_uuid_backfill",
+        searchCountBeforeBackfill: allValidByUuid.size,
+        elkOmittedRowsAttempted: missingLocalRows.length,
+        backfilledCount,
+        unverifiedLocalCount: unverifiedLocalReceipts.length,
+        invalidSubmissionsMeta: invMeta,
+        invalidSubmissionsChecked: relevantInvSubs.length,
+        invalidSubmissionsDetailsFailed,
+        validCacheHits,
+        backfillBudgetMs: BACKFILL_BUDGET_MS,
+        durationMs,
+        elapsedMs: durationMs,
+        etaUpstreamError,
+        httpTelemetry: telemetry,
+        windowLimitNote:
+          "نقطة /api/v1/receiptsubmissions/recent تغطي آخر 30 يوماً فقط للإيصالات المرفوضة غير المتزامنة (Async Invalid).",
+      },
+    };
+  },
+  { skipCacheIf: (val) => Boolean(val?.meta?.etaUpstreamError) }
+  );
+
+  if (!hasBranchFilter) {
+    const { record } = saveStep2DayResult(rawDate, freshResult, {
+      markNewUpdateIfChanged: fromBackgroundSync,
+    });
+    const finalRecord =
+      ack && record?.hasNewUpdate ? acknowledgeStep2DayUpdate(rawDate) || record : record;
+    const syncMeta = readSyncMeta();
+    return {
+      ...freshResult,
+      meta: {
+        ...(freshResult.meta || {}),
+        cache: {
+          hit: false,
+          status: finalRecord?.status || "PARTIAL",
+          updatedAt: finalRecord?.updatedAt || null,
+          lastAttemptAt: finalRecord?.lastAttemptAt || null,
+          lastAttemptStatus: finalRecord?.lastAttemptStatus || null,
+          hasNewUpdate: Boolean(finalRecord?.hasNewUpdate),
+          lastSyncRunAt: syncMeta.lastSyncRunAt,
+          syncStatus: syncMeta.syncStatus,
+        },
+      },
+    };
+  }
+
+  return freshResult;
+}
+

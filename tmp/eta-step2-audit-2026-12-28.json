@@ -1,0 +1,1933 @@
+{
+  "meta": {
+    "auditDate": "2026-12-28",
+    "generatedAt": "2026-12-30T08:25:22.391Z",
+    "mode": "READ_ONLY",
+    "dateGroupingRule": "Strictly by dateTimeIssued: Cairo UTC+2 day (prevDate 22:00:00Z .. targetDate 21:59:59Z) plus any targetDate 22:00:00Z..23:59:59Z receipts whose receiptNumber embeds targetDate.",
+    "searchWindows": [
+      {
+        "label": "cairo_day",
+        "fromIso": "2026-12-27T22:00:00Z",
+        "toIso": "2026-12-28T21:59:59Z",
+        "rawCount": 144,
+        "metadataPages": [
+          {
+            "pageNo": 1,
+            "totalPages": 2,
+            "totalCount": 142,
+            "returnedCount": 100
+          },
+          {
+            "pageNo": 2,
+            "totalPages": 2,
+            "totalCount": 146,
+            "returnedCount": 44
+          }
+        ]
+      },
+      {
+        "label": "early_next_day_utc",
+        "fromIso": "2026-12-28T22:00:00Z",
+        "toIso": "2026-12-29T06:00:00Z",
+        "rawCount": 0,
+        "metadataPages": []
+      }
+    ],
+    "dedupedSearchTotal": 141,
+    "excludedOutsideTargetDateCount": 0,
+    "otherStatusInSearchCount": 0,
+    "earlyNextDayUtcInspection": [],
+    "invalidSubmissionsApiMeta": {
+      "totalPages": 1,
+      "totalCount": 32,
+      "firstSubmissionDateTimeReceived": "2026-11-30T08:23:59.1601179Z",
+      "lastSubmissionDateTimeReceived": "2026-12-30T08:23:59.1601188Z",
+      "maxRecordsCount": 3000,
+      "showSubmissionsReceivedSinceMonthCount": 1
+    },
+    "invalidSubmissionsTotalFetched": 32,
+    "invalidSubmissionsCheckedForDetails": 3,
+    "invalidSubmissionsDetailsFailedCount": 0,
+    "invalidSubmissionsDetailsFailed": [],
+    "inProgressSubmissionsSinceTargetDate": [
+      {
+        "submissionUuid": "G9TP19J42HJY6SVQVRD642BM10",
+        "status": "InProgress",
+        "dateTimeReceived": "2026-12-30T00:04:29.0830004Z",
+        "posSerialNumber": "MXL1162LFM",
+        "submitterName": "DP-Caravan3",
+        "receiptsCount": 1
+      },
+      {
+        "submissionUuid": "TMTDNJDBXV3SW44V940542BM10",
+        "status": "InProgress",
+        "dateTimeReceived": "2026-12-30T00:03:42.3447206Z",
+        "posSerialNumber": "MXL11413R5",
+        "submitterName": "DP-Caravan1",
+        "receiptsCount": 1
+      },
+      {
+        "submissionUuid": "FP0NXAYVTA4KVQS05MF042BM10",
+        "status": "InProgress",
+        "dateTimeReceived": "2026-12-30T00:01:14.3731837Z",
+        "posSerialNumber": "MXL11413R5",
+        "submitterName": "DP-Caravan1",
+        "receiptsCount": 1
+      },
+      {
+        "submissionUuid": "EXB080Z61K4PRDCX9PBX32BM10",
+        "status": "InProgress",
+        "dateTimeReceived": "2026-12-29T23:59:32.0411052Z",
+        "posSerialNumber": "MXL0160PXD",
+        "submitterName": "DP-Limo",
+        "receiptsCount": 1
+      },
+      {
+        "submissionUuid": "BKC2QSQ4ADC7PP3T88AX32BM10",
+        "status": "InProgress",
+        "dateTimeReceived": "2026-12-29T23:59:30.5680112Z",
+        "posSerialNumber": "MXL0160PXD",
+        "submitterName": "DP-Limo",
+        "receiptsCount": 1
+      },
+      {
+        "submissionUuid": "0EG6RXT7909C6X59HYHB21BM10",
+        "status": "InProgress",
+        "dateTimeReceived": "2026-12-29T14:13:05.6177182Z",
+        "posSerialNumber": "czc0326w1p",
+        "submitterName": "ZOO",
+        "receiptsCount": 1
+      },
+      {
+        "submissionUuid": "V1VXCMHQWE6SSV22EGH221BM10",
+        "status": "InProgress",
+        "dateTimeReceived": "2026-12-29T14:08:09.7967934Z",
+        "posSerialNumber": "czc0326w1p",
+        "submitterName": "ZOO",
+        "receiptsCount": 1
+      },
+      {
+        "submissionUuid": "EGPQ9Y8R5D88A1BG3P4221BM10",
+        "status": "InProgress",
+        "dateTimeReceived": "2026-12-29T14:07:57.12304Z",
+        "posSerialNumber": "CYJJ6BS",
+        "submitterName": "dp-superspin",
+        "receiptsCount": 1
+      },
+      {
+        "submissionUuid": "91A2735Y2CDX07B6DEAZ11BM10",
+        "status": "InProgress",
+        "dateTimeReceived": "2026-12-29T14:06:24.7169453Z",
+        "posSerialNumber": "czc0326w1p",
+        "submitterName": "ZOO",
+        "receiptsCount": 1
+      },
+      {
+        "submissionUuid": "ZH19XZR68E72SBXK2VZW11BM10",
+        "status": "InProgress",
+        "dateTimeReceived": "2026-12-29T14:05:08.3217754Z",
+        "posSerialNumber": "czc0326w1p",
+        "submitterName": "ZOO",
+        "receiptsCount": 1
+      }
+    ],
+    "elkSearchOmissionsBackfilledCount": 6,
+    "elkSearchOmissionsBackfilled": [
+      {
+        "receiptNumber": "Steak_5_2026-12-28_1",
+        "uuid": "98c3a800e54befe806fad7737419fb6b9afe0cb850d9e4ae12b1d9685668c515",
+        "submissionUuid": "NRJZK2PZT743Q9BZVQTM1YAM10",
+        "branchCode": 5,
+        "branchName": "Steak420",
+        "dateTimeIssued": "2026-12-28T08:53:29Z",
+        "totalAmount": 336,
+        "status": "Valid",
+        "hasLongId": true,
+        "source": "receipts_uuid_details"
+      },
+      {
+        "receiptNumber": "Dream Zoo_117_2026-12-28_40",
+        "uuid": "71a7d8858a0fb09577b8212ca2f812131984c01aed29756adc3425fa8453f14a",
+        "submissionUuid": "1BVEGK9FB2NVXQWPTXS9JYAM10",
+        "branchCode": 117,
+        "branchName": "ZOO",
+        "dateTimeIssued": "2026-12-28T13:54:15Z",
+        "totalAmount": 100,
+        "status": "Valid",
+        "hasLongId": true,
+        "source": "receipts_uuid_details"
+      },
+      {
+        "receiptNumber": "Dream Zoo_117_2026-12-28_42",
+        "uuid": "175da6ebe679c00fd8fcc4aff201d6564786381ca939d511e44e4a4b5ce56c15",
+        "submissionUuid": "5DD0QMP6PPZTKWV5R0JEJYAM10",
+        "branchCode": 117,
+        "branchName": "ZOO",
+        "dateTimeIssued": "2026-12-28T13:57:22Z",
+        "totalAmount": 125,
+        "status": "Valid",
+        "hasLongId": true,
+        "source": "receipts_uuid_details"
+      },
+      {
+        "receiptNumber": "Dream Zoo_117_2026-12-28_57",
+        "uuid": "169a457a5b153b5326e31379d9a82d7c536efca1f9b314f7bbf5ec04df38fb46",
+        "submissionUuid": "VA3071NG1D0JPYE6HGY8PYAM10",
+        "branchCode": 117,
+        "branchName": "ZOO",
+        "dateTimeIssued": "2026-12-28T15:04:12Z",
+        "totalAmount": 150,
+        "status": "Valid",
+        "hasLongId": true,
+        "source": "receipts_uuid_details"
+      },
+      {
+        "receiptNumber": "Discovery_109_2026-12-28_1",
+        "uuid": "5654da16f1b21de189bcb8352a53da6d13506303ab54aa9797154f5593c2530b",
+        "submissionUuid": "ZG690KHQKZ70JGNWY5EPRYAM10",
+        "branchCode": 109,
+        "branchName": "Discovery",
+        "dateTimeIssued": "2026-12-28T15:45:59Z",
+        "totalAmount": 14700,
+        "status": "Valid",
+        "hasLongId": true,
+        "source": "receipts_uuid_details"
+      },
+      {
+        "receiptNumber": "thedarkness_1007_2026-12-28_1",
+        "uuid": "0365ece09fe275b089cdfe4f78ebed646c02b716f7eab7941be99e1039b14aed",
+        "submissionUuid": "PJVNMG0E1PSMD2EMPMAMHZAM10",
+        "branchCode": 1007,
+        "branchName": "thedarkness (Car7 - الظلام)",
+        "dateTimeIssued": "2026-12-28T00:02:20Z",
+        "totalAmount": 240,
+        "status": "Valid",
+        "hasLongId": true,
+        "source": "receipts_uuid_details"
+      }
+    ],
+    "elkUnverifiedLocalReceiptsCount": 6,
+    "elkUnverifiedLocalReceipts": [
+      {
+        "receiptNumber": "Chinese320_1_2026-12-28_5",
+        "uuid": "d3afe336cb8d49fe53420cfa929fd208ef5f8147ef90a562087c2d9c5f8c64bd",
+        "submissionId": "36D80YDZBWSWXFG5SC588YAM10",
+        "branchCode": 1,
+        "branchName": "Chinese320",
+        "receiptDetailsHttpStatus": -1,
+        "submissionDetailsHttpStatus": 0
+      },
+      {
+        "receiptNumber": "EGYPT221_POS1_2_2026-12-28_2",
+        "uuid": "79cda2636bb713baafccda9476c44d8c0674fd9d99571d3ec312ac07a972aaa8",
+        "submissionId": "F9W8G66WWT85APNV0JM4AYAM10",
+        "branchCode": 2,
+        "branchName": "Egypt221",
+        "receiptDetailsHttpStatus": -1,
+        "submissionDetailsHttpStatus": 0
+      },
+      {
+        "receiptNumber": "Dream Zoo_117_2026-12-28_20",
+        "uuid": "94030927d2b9a0f5ab7f434df8f56551676e3f941989dbcba32a2c6ed7b91e39",
+        "submissionId": "GSF7HJBC6Y1D704AX88YAYAM10",
+        "branchCode": 117,
+        "branchName": "ZOO",
+        "receiptDetailsHttpStatus": -1,
+        "submissionDetailsHttpStatus": 0
+      },
+      {
+        "receiptNumber": "Dream Zoo_117_2026-12-28_36",
+        "uuid": "b43598ee9730cc74eb01a9d7c89be6980c77cd2b661c48a8625d1102645c5137",
+        "submissionId": "086292NAQ0KYKP7XE4NWGYAM10",
+        "branchCode": 117,
+        "branchName": "ZOO",
+        "receiptDetailsHttpStatus": -1,
+        "submissionDetailsHttpStatus": 0
+      },
+      {
+        "receiptNumber": "Steak_5_2026-12-28_15",
+        "uuid": "79692aece53595669f4b4e12e7983cedd24e9bfaf2fe63ff3b0e5486aa3b8dc1",
+        "submissionId": "K321JEF8AGWDACVC3G55PYAM10",
+        "branchCode": 5,
+        "branchName": "Steak420",
+        "receiptDetailsHttpStatus": -1,
+        "submissionDetailsHttpStatus": 0
+      },
+      {
+        "receiptNumber": "DOOBYS_CASTLE_116_2026-12-28_2",
+        "uuid": "771398644cbb9b51d28c5f87163306e5da2d3ae88631dc14667543bf9da7e1fc",
+        "submissionId": "EARZJPTCVRAAKDTJXRFHQYAM10",
+        "branchCode": 116,
+        "branchName": "DOOBYS CASTLE",
+        "receiptDetailsHttpStatus": -1,
+        "submissionDetailsHttpStatus": 0
+      }
+    ]
+  },
+  "existingEndpointsAudit": {
+    "integratedInEtaServiceJs": [
+      {
+        "endpoint": "GET /api/v1/receipts/search",
+        "status": "VALID_ONLY_ELK_SHARD_DROP_RISK",
+        "notes": "Ignores Status=Invalid and returns Valid receipts only. ETA ELK backend drops partial shards during pagination (e.g., PageSize=100 returned 98 + 39 = 137 of 153 on 2026-12-28). Backfill omissions via GET /api/v1/receipts/{uuid}/details."
+      },
+      {
+        "endpoint": "GET /api/v1/receipts/recent",
+        "status": "BROKEN_FOR_INVALID_AND_PARTIAL_PAGES",
+        "notes": "Returns HTTP 500 ElkSystemError when Status=Invalid. Without Status filter, also suffers ELK partial pages (e.g., 99, 72, 90 out of 100 — only 118 of 153 receipts for 2026-12-28)."
+      },
+      {
+        "endpoint": "GET /api/v1/receiptsubmissions/recent?Status=Invalid",
+        "status": "WORKS_LAST_30_DAYS",
+        "notes": "Returns async Invalid submissions over last 1 month (maxRecordsCount=3000). Status=PartiallyValid returns HTTP 400."
+      },
+      {
+        "endpoint": "GET /api/v1/receiptsubmissions/{submissionUuid}/details",
+        "status": "WORKS_FULL_ERRORS",
+        "notes": "Returns full per-receipt validation error tree (stepId, stepName, error.errorCode, error.innerError[].errorCode, error, errorAr)."
+      }
+    ],
+    "probedNotIntegrated": [
+      {
+        "endpoint": "GET /api/v1/receipts/{uuid}/details",
+        "status": "WORKS_FOR_VALID_404_FOR_INVALID",
+        "notes": "Returns HTTP 200 with full receipt payload + longId for Valid receipts (ideal for backfilling ELK search dropouts). Returns HTTP 404 ReceiptNotFound for async Invalid receipts."
+      }
+    ],
+    "portalCaptureNeededOnlyFor": "Historical async Invalid receipts older than 30 days (since receiptsubmissions/recent only returns 1 month of submissions)."
+  },
+  "totals": {
+    "validCount": 147,
+    "validTotal": 529490.85,
+    "localReceiptsCount": 153,
+    "etaInvalidCount": 0,
+    "etaInvalidTotal": 0,
+    "etaInvalidRecentWindowCount": 3,
+    "localErrUniqueCount": 13,
+    "localErrResolvedOnEtaValidCount": 12,
+    "localErrStillUnresolvedCount": 1,
+    "localErrAlsoInvalidOnEtaCount": 0,
+    "inProgressSubmissionsSinceTargetDate": 10
+  },
+  "branches": [
+    {
+      "branchCode": 1,
+      "branchName": "Chinese320",
+      "isHighlightBranch": true,
+      "posSerials": [
+        "2UA40408RG",
+        "4CYYLN1"
+      ],
+      "validCount": 13,
+      "validTotal": 500,
+      "localReceiptsCount": 14,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 0,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 0,
+      "localErrReceipts": [],
+      "topErrorCodes": []
+    },
+    {
+      "branchCode": 2,
+      "branchName": "Egypt221",
+      "isHighlightBranch": true,
+      "posSerials": [
+        "mxl55010wm",
+        "MXL0160PXD"
+      ],
+      "validCount": 7,
+      "validTotal": 1788.4,
+      "localReceiptsCount": 8,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 0,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 0,
+      "localErrReceipts": [],
+      "topErrorCodes": []
+    },
+    {
+      "branchCode": 4,
+      "branchName": "Orental121",
+      "isHighlightBranch": false,
+      "posSerials": [
+        "MXL6020SQ4"
+      ],
+      "validCount": 2,
+      "validTotal": 184.8,
+      "localReceiptsCount": 2,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 1,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 1,
+      "localErrReceipts": [
+        {
+          "docNo": "3",
+          "receiptNumber": "Orental121_4_2026-12-28_3",
+          "uuid": "b0af2b7e48ff6acb3903a7b66119cfebb7acf38dd49972f0745ddc6081cdf966",
+          "totalAmount": 72.8,
+          "attempts": 1,
+          "errorCodes": [
+            "CF317"
+          ],
+          "errorMessage": "[CF317] seller device serial is different from the issuer device serial (receipts.seller.deviceSerialNumber)",
+          "statusOnEta": "RESOLVED_ON_ETA_VALID",
+          "inLocalReceipts": true
+        }
+      ],
+      "topErrorCodes": [
+        {
+          "code": "LOCAL_ERR:CF317",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "branchCode": 5,
+      "branchName": "Steak420",
+      "isHighlightBranch": true,
+      "posSerials": [
+        "MXL6020SN3"
+      ],
+      "validCount": 9,
+      "validTotal": 3096.6,
+      "localReceiptsCount": 10,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 1,
+      "localErrUnresolvedCount": 1,
+      "localErrResolvedCount": 0,
+      "localErrReceipts": [
+        {
+          "docNo": "15",
+          "receiptNumber": "Steak_5_2026-12-28_15",
+          "uuid": "7fb52c9e1c225dcd4d2583d6132fd1d545a6a694e78ad2e45bb1f5c79b95ec13",
+          "totalAmount": 11608.8,
+          "attempts": 1,
+          "errorCodes": [
+            "CF317"
+          ],
+          "errorMessage": "[CF317] seller device serial is different from the issuer device serial (receipts.seller.deviceSerialNumber)",
+          "statusOnEta": "STILL_UNRESOLVED_SYNC_ERR",
+          "inLocalReceipts": true
+        }
+      ],
+      "topErrorCodes": [
+        {
+          "code": "LOCAL_ERR:CF317",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "branchCode": 11,
+      "branchName": "Mr. Burger",
+      "isHighlightBranch": true,
+      "posSerials": [
+        "MXL5440DLC"
+      ],
+      "validCount": 2,
+      "validTotal": 740,
+      "localReceiptsCount": 2,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 0,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 0,
+      "localErrReceipts": [],
+      "topErrorCodes": []
+    },
+    {
+      "branchCode": 101,
+      "branchName": "Silvertik3",
+      "isHighlightBranch": false,
+      "posSerials": [
+        "Gx160AV"
+      ],
+      "validCount": 1,
+      "validTotal": 31900,
+      "localReceiptsCount": 1,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 0,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 0,
+      "localErrReceipts": [],
+      "topErrorCodes": []
+    },
+    {
+      "branchCode": 102,
+      "branchName": "Silvertik4",
+      "isHighlightBranch": false,
+      "posSerials": [
+        "_8H5QG4J"
+      ],
+      "validCount": 3,
+      "validTotal": 133940,
+      "localReceiptsCount": 3,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 0,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 0,
+      "localErrReceipts": [],
+      "topErrorCodes": []
+    },
+    {
+      "branchCode": 104,
+      "branchName": "Sales3",
+      "isHighlightBranch": false,
+      "posSerials": [
+        "69YNV42"
+      ],
+      "validCount": 6,
+      "validTotal": 192340.01,
+      "localReceiptsCount": 6,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 0,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 0,
+      "localErrReceipts": [],
+      "topErrorCodes": []
+    },
+    {
+      "branchCode": 109,
+      "branchName": "Discovery",
+      "isHighlightBranch": false,
+      "posSerials": [
+        "4CE0180PDK"
+      ],
+      "validCount": 5,
+      "validTotal": 36780.02,
+      "localReceiptsCount": 5,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 1,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 1,
+      "localErrReceipts": [
+        {
+          "docNo": "5",
+          "receiptNumber": "Discovery_109_2026-12-28_5",
+          "uuid": "c9dec8c7742dd7dcc4a2422eeb1824a0ba08f14ec451305d632f2c2a01ae164f",
+          "totalAmount": 15250,
+          "attempts": 4,
+          "errorCodes": [
+            "CF317"
+          ],
+          "errorMessage": "[CF317] seller device serial is different from the issuer device serial (receipts.seller.deviceSerialNumber)",
+          "statusOnEta": "RESOLVED_ON_ETA_VALID",
+          "inLocalReceipts": true
+        }
+      ],
+      "topErrorCodes": [
+        {
+          "code": "LOCAL_ERR:CF317",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "branchCode": 110,
+      "branchName": "movie",
+      "isHighlightBranch": false,
+      "posSerials": [
+        "B2KJ6BS"
+      ],
+      "validCount": 2,
+      "validTotal": 2365,
+      "localReceiptsCount": 2,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 0,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 0,
+      "localErrReceipts": [],
+      "topErrorCodes": []
+    },
+    {
+      "branchCode": 111,
+      "branchName": "rocket",
+      "isHighlightBranch": false,
+      "posSerials": [
+        "CZC8457NVG"
+      ],
+      "validCount": 4,
+      "validTotal": 26705,
+      "localReceiptsCount": 4,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 0,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 0,
+      "localErrReceipts": [],
+      "topErrorCodes": []
+    },
+    {
+      "branchCode": 112,
+      "branchName": "TOPSPIN",
+      "isHighlightBranch": false,
+      "posSerials": [
+        "CYJJ6BS"
+      ],
+      "validCount": 3,
+      "validTotal": 26680,
+      "localReceiptsCount": 3,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 0,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 0,
+      "localErrReceipts": [],
+      "topErrorCodes": []
+    },
+    {
+      "branchCode": 113,
+      "branchName": "Ancient",
+      "isHighlightBranch": false,
+      "posSerials": [
+        "GVSHQL1"
+      ],
+      "validCount": 2,
+      "validTotal": 5120,
+      "localReceiptsCount": 2,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 2,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 2,
+      "localErrReceipts": [
+        {
+          "docNo": "1",
+          "receiptNumber": "Ancient_113_2026-12-28_1",
+          "uuid": "af809bb78a4b3933f8e24ca445bca32d02ffedb8e670f3cf6b9b8889d91ef66f",
+          "totalAmount": 1620,
+          "attempts": 1,
+          "errorCodes": [
+            "CF317"
+          ],
+          "errorMessage": "[CF317] seller device serial is different from the issuer device serial (receipts.seller.deviceSerialNumber)",
+          "statusOnEta": "RESOLVED_ON_ETA_VALID",
+          "inLocalReceipts": true
+        },
+        {
+          "docNo": "2",
+          "receiptNumber": "Ancient_113_2026-12-28_2",
+          "uuid": "96313e5b090b10587be75ee15c885f268cd46eca918ce045e557133e8908347b",
+          "totalAmount": 3500,
+          "attempts": 1,
+          "errorCodes": [
+            "CF317"
+          ],
+          "errorMessage": "[CF317] seller device serial is different from the issuer device serial (receipts.seller.deviceSerialNumber)",
+          "statusOnEta": "RESOLVED_ON_ETA_VALID",
+          "inLocalReceipts": true
+        }
+      ],
+      "topErrorCodes": [
+        {
+          "code": "LOCAL_ERR:CF317",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "branchCode": 114,
+      "branchName": "VR1",
+      "isHighlightBranch": false,
+      "posSerials": [
+        "5WGMDQ1"
+      ],
+      "validCount": 1,
+      "validTotal": 1400,
+      "localReceiptsCount": 1,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 1,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 1,
+      "localErrReceipts": [
+        {
+          "docNo": "1",
+          "receiptNumber": "VR1_114_2026-12-28_1",
+          "uuid": "9b8e4aef303d5478957d1be432573eea2fea5d6d3e3e7f55672e72fd3e617c6f",
+          "totalAmount": 1400,
+          "attempts": 1,
+          "errorCodes": [
+            "CF317"
+          ],
+          "errorMessage": "[CF317] seller device serial is different from the issuer device serial (receipts.seller.deviceSerialNumber)",
+          "statusOnEta": "RESOLVED_ON_ETA_VALID",
+          "inLocalReceipts": true
+        }
+      ],
+      "topErrorCodes": [
+        {
+          "code": "LOCAL_ERR:CF317",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "branchCode": 115,
+      "branchName": "VR2",
+      "isHighlightBranch": false,
+      "posSerials": [
+        "5WGMDQ1"
+      ],
+      "validCount": 1,
+      "validTotal": 800,
+      "localReceiptsCount": 1,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 0,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 0,
+      "localErrReceipts": [],
+      "topErrorCodes": []
+    },
+    {
+      "branchCode": 116,
+      "branchName": "DOOBYS CASTLE",
+      "isHighlightBranch": false,
+      "posSerials": [
+        "CZC0326W11"
+      ],
+      "validCount": 6,
+      "validTotal": 7010.01,
+      "localReceiptsCount": 7,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 0,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 0,
+      "localErrReceipts": [],
+      "topErrorCodes": []
+    },
+    {
+      "branchCode": 117,
+      "branchName": "ZOO",
+      "isHighlightBranch": false,
+      "posSerials": [
+        "czc0326w1p"
+      ],
+      "validCount": 63,
+      "validTotal": 32935.01,
+      "localReceiptsCount": 65,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 0,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 0,
+      "localErrReceipts": [],
+      "topErrorCodes": []
+    },
+    {
+      "branchCode": 118,
+      "branchName": "depositstik",
+      "isHighlightBranch": false,
+      "posSerials": [
+        "HB4P5BS"
+      ],
+      "validCount": 2,
+      "validTotal": 7400,
+      "localReceiptsCount": 2,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 0,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 0,
+      "localErrReceipts": [],
+      "topErrorCodes": []
+    },
+    {
+      "branchCode": 1003,
+      "branchName": "thegate (Car3 - البوابة)",
+      "isHighlightBranch": false,
+      "posSerials": [
+        "MXL11413R5"
+      ],
+      "validCount": 2,
+      "validTotal": 1075,
+      "localReceiptsCount": 2,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 1,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 1,
+      "localErrReceipts": [
+        {
+          "docNo": "2",
+          "receiptNumber": "thegate_1003_2026-12-28_2",
+          "uuid": "dde98caefbd193af0aebd9ce53676813ddbbde8cf000e3de1c5e0bb197a18d0f",
+          "totalAmount": 565,
+          "attempts": 21,
+          "errorCodes": [
+            "CF311"
+          ],
+          "errorMessage": "[CF311] Document issuance date time is in the future (receipts.datetimeissued)",
+          "statusOnEta": "RESOLVED_ON_ETA_VALID",
+          "inLocalReceipts": true
+        }
+      ],
+      "topErrorCodes": [
+        {
+          "code": "LOCAL_ERR:CF311",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "branchCode": 1005,
+      "branchName": "Car_discovery (كرفان ديسكفري)",
+      "isHighlightBranch": false,
+      "posSerials": [
+        "MXL1162LFM"
+      ],
+      "validCount": 1,
+      "validTotal": 1535,
+      "localReceiptsCount": 1,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 1,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 1,
+      "localErrReceipts": [
+        {
+          "docNo": "1",
+          "receiptNumber": "Car_discovery_1005_2026-12-28_1",
+          "uuid": "cbb988433f0cf7c522c1a8151d505c7039807849e8e9a2ef25164b0611a56eb8",
+          "totalAmount": 1535,
+          "attempts": 22,
+          "errorCodes": [
+            "CF311"
+          ],
+          "errorMessage": "[CF311] Document issuance date time is in the future (receipts.datetimeissued)",
+          "statusOnEta": "RESOLVED_ON_ETA_VALID",
+          "inLocalReceipts": true
+        }
+      ],
+      "topErrorCodes": [
+        {
+          "code": "LOCAL_ERR:CF311",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "branchCode": 1006,
+      "branchName": "Car_Rocket (Car6 - الصاروخ)",
+      "isHighlightBranch": false,
+      "posSerials": [
+        "MXL1162LFM"
+      ],
+      "validCount": 1,
+      "validTotal": 1250,
+      "localReceiptsCount": 1,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 0,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 0,
+      "localErrReceipts": [],
+      "topErrorCodes": []
+    },
+    {
+      "branchCode": 1007,
+      "branchName": "thedarkness (Car7 - الظلام)",
+      "isHighlightBranch": false,
+      "posSerials": [
+        "MXL1162LFM"
+      ],
+      "validCount": 1,
+      "validTotal": 240,
+      "localReceiptsCount": 1,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 1,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 1,
+      "localErrReceipts": [
+        {
+          "docNo": "1",
+          "receiptNumber": "thedarkness_1007_2026-12-28_1",
+          "uuid": "8b57ac1d9257e1a3657d8cb5862e717c9ec2159dfe22fbc7d3ece3f2be927e47",
+          "totalAmount": 240,
+          "attempts": 22,
+          "errorCodes": [
+            "CF311"
+          ],
+          "errorMessage": "[CF311] Document issuance date time is in the future (receipts.datetimeissued)",
+          "statusOnEta": "RESOLVED_ON_ETA_VALID",
+          "inLocalReceipts": true
+        }
+      ],
+      "topErrorCodes": [
+        {
+          "code": "LOCAL_ERR:CF311",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "branchCode": 1008,
+      "branchName": "theriver (Car8 - النهر)",
+      "isHighlightBranch": false,
+      "posSerials": [
+        "MXL1162LFM"
+      ],
+      "validCount": 1,
+      "validTotal": 1071,
+      "localReceiptsCount": 1,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 0,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 0,
+      "localErrReceipts": [],
+      "topErrorCodes": []
+    },
+    {
+      "branchCode": 1015,
+      "branchName": "Potato (Car15 - البطاطس)",
+      "isHighlightBranch": false,
+      "posSerials": [
+        "MXL0160PZL"
+      ],
+      "validCount": 1,
+      "validTotal": 350,
+      "localReceiptsCount": 1,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 0,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 0,
+      "localErrReceipts": [],
+      "topErrorCodes": []
+    },
+    {
+      "branchCode": 1021,
+      "branchName": "Doby (دوبى)",
+      "isHighlightBranch": false,
+      "posSerials": [
+        "MXL0091CGR"
+      ],
+      "validCount": 1,
+      "validTotal": 1125,
+      "localReceiptsCount": 1,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 0,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 0,
+      "localErrReceipts": [],
+      "topErrorCodes": []
+    },
+    {
+      "branchCode": 1023,
+      "branchName": "Limo (ليمو)",
+      "isHighlightBranch": false,
+      "posSerials": [
+        "MXL0160PXD"
+      ],
+      "validCount": 5,
+      "validTotal": 10515,
+      "localReceiptsCount": 5,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 3,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 3,
+      "localErrReceipts": [
+        {
+          "docNo": "1",
+          "receiptNumber": "Limo_1023_2026-12-28_1",
+          "uuid": "58235c177faf2cfc44f102b517810661b9d81ee1a682eebb97be0dcd1794efc2",
+          "totalAmount": 5000,
+          "attempts": 346,
+          "errorCodes": [
+            "CF311"
+          ],
+          "errorMessage": "[CF311] Document issuance date time is in the future (receipts.datetimeissued)",
+          "statusOnEta": "RESOLVED_ON_ETA_VALID",
+          "inLocalReceipts": true
+        },
+        {
+          "docNo": "2",
+          "receiptNumber": "Limo_1023_2026-12-28_2",
+          "uuid": "6e156795785aa76187069fef00b9c15e4f3f24dda579f8ab61044f9460de1e2c",
+          "totalAmount": 3310,
+          "attempts": 374,
+          "errorCodes": [
+            "CF311"
+          ],
+          "errorMessage": "[CF311] Document issuance date time is in the future (receipts.datetimeissued)",
+          "statusOnEta": "RESOLVED_ON_ETA_VALID",
+          "inLocalReceipts": true
+        },
+        {
+          "docNo": "5",
+          "receiptNumber": "Limo_1023_2026-12-28_5",
+          "uuid": "3ba8a21faea6953496aa0796d61d996c3ad3b94d58b0aa05ed46c33293b95608",
+          "totalAmount": 130,
+          "attempts": 22,
+          "errorCodes": [
+            "CF311"
+          ],
+          "errorMessage": "[CF311] Document issuance date time is in the future (receipts.datetimeissued)",
+          "statusOnEta": "RESOLVED_ON_ETA_VALID",
+          "inLocalReceipts": true
+        }
+      ],
+      "topErrorCodes": [
+        {
+          "code": "LOCAL_ERR:CF311",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "branchCode": 1025,
+      "branchName": "BonBon (بونبون)",
+      "isHighlightBranch": false,
+      "posSerials": [
+        "4CYYLN1"
+      ],
+      "validCount": 1,
+      "validTotal": 155,
+      "localReceiptsCount": 1,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 1,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 1,
+      "localErrReceipts": [
+        {
+          "docNo": "1",
+          "receiptNumber": "BONBON_1025_2026-12-28_1",
+          "uuid": "2b4626cb63a78f836fe0b6329623857c03d7a3a49c50e0e6a863cb967f1e3bc4",
+          "totalAmount": 155,
+          "attempts": 21,
+          "errorCodes": [
+            "CF311"
+          ],
+          "errorMessage": "[CF311] Document issuance date time is in the future (receipts.datetimeissued)",
+          "statusOnEta": "RESOLVED_ON_ETA_VALID",
+          "inLocalReceipts": true
+        }
+      ],
+      "topErrorCodes": [
+        {
+          "code": "LOCAL_ERR:CF311",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "branchCode": 1030,
+      "branchName": "altaawws",
+      "isHighlightBranch": false,
+      "posSerials": [
+        "MXL11413R5"
+      ],
+      "validCount": 1,
+      "validTotal": 490,
+      "localReceiptsCount": 1,
+      "etaInvalidCount": 0,
+      "etaInvalidTotal": 0,
+      "etaInvalidReceipts": [],
+      "localErrUniqueCount": 0,
+      "localErrUnresolvedCount": 0,
+      "localErrResolvedCount": 0,
+      "localErrReceipts": [],
+      "topErrorCodes": []
+    }
+  ],
+  "etaInvalidForTargetDate": [],
+  "etaInvalidRecentWindow": [
+    {
+      "receiptNumber": "Dream Zoo_117_2026-12-29_57",
+      "docNo": "57",
+      "branchCode": 117,
+      "branchName": "ZOO",
+      "posSerialNumber": "czc0326w1p",
+      "submitterName": "ZOO",
+      "uuid": "cbbf39158932773db520c79cf19025746ff0931147eea3d91a8b054115363c12",
+      "submissionUuid": "YCDRHT34C3DBDN3K7FX2B1BM10",
+      "dateTimeIssued": "2026-12-29T15:46:16Z",
+      "issuedUtcDate": "2026-12-29",
+      "issuedCairoDate": "2026-12-29",
+      "receiptNumberDate": "2026-12-29",
+      "dateTimeReceived": "2026-12-29T16:45:39.6873881Z",
+      "totalAmount": 8950.00018,
+      "status": "Invalid",
+      "errors": [
+        {
+          "stepId": "17",
+          "stepName": "Step 05",
+          "stepNameAr": "خطوة 05",
+          "errorCode": "REV",
+          "code": "Rule16",
+          "message": "Total amount must have maximum fraction length of 5",
+          "messageAr": "يجب أن يكون إجمالي القيمة بحد أقصى للكسر 5"
+        },
+        {
+          "stepId": "17",
+          "stepName": "Step 05",
+          "stepNameAr": "خطوة 05",
+          "errorCode": "REV",
+          "code": "Rule43",
+          "message": "Item data total must have maximum fraction length of 5",
+          "messageAr": "يجب ان يكون إجمالي عنصر البيانات بحد أقصى للكسور 5"
+        }
+      ],
+      "crossCheck": {
+        "foundInLocalReceiptsErr": false,
+        "localErrMatch": null,
+        "foundInLocalReceiptsAcceptedTable": true,
+        "localReceiptsMatch": {
+          "recDate": "2026-12-29",
+          "uuid": "cbbf39158932773db520c79cf19025746ff0931147eea3d91a8b054115363c12"
+        }
+      }
+    },
+    {
+      "receiptNumber": "depositstik_118_2026-12-29_2",
+      "docNo": "2",
+      "branchCode": 118,
+      "branchName": "depositstik",
+      "posSerialNumber": "HB4P5BS",
+      "submitterName": "dp-depositstik",
+      "uuid": "71fd901b25321f0b32406a33ab6a367b102603f4b54f7e5f34c3e23096c1dda2",
+      "submissionUuid": "CZPEK78HZPP2WQZK3PS091BM10",
+      "dateTimeIssued": "2026-12-29T15:09:51Z",
+      "issuedUtcDate": "2026-12-29",
+      "issuedCairoDate": "2026-12-29",
+      "receiptNumberDate": "2026-12-29",
+      "dateTimeReceived": "2026-12-29T16:09:33.123667Z",
+      "totalAmount": 9440.00018,
+      "status": "Invalid",
+      "errors": [
+        {
+          "stepId": "17",
+          "stepName": "Step 05",
+          "stepNameAr": "خطوة 05",
+          "errorCode": "REV",
+          "code": "Rule16",
+          "message": "Total amount must have maximum fraction length of 5",
+          "messageAr": "يجب أن يكون إجمالي القيمة بحد أقصى للكسر 5"
+        }
+      ],
+      "crossCheck": {
+        "foundInLocalReceiptsErr": false,
+        "localErrMatch": null,
+        "foundInLocalReceiptsAcceptedTable": true,
+        "localReceiptsMatch": {
+          "recDate": "2026-12-29",
+          "uuid": "71fd901b25321f0b32406a33ab6a367b102603f4b54f7e5f34c3e23096c1dda2"
+        }
+      }
+    },
+    {
+      "receiptNumber": "depositstik_118_2026-12-27_1",
+      "docNo": "1",
+      "branchCode": 118,
+      "branchName": "depositstik",
+      "posSerialNumber": "HB4P5BS",
+      "submitterName": "dp-depositstik",
+      "uuid": "89131b6fa0f923759b758f5c114e88f62cf299ff24272ad376941fda64545b18",
+      "submissionUuid": "14VCKTQW7G73XX5MEXAQCYAM10",
+      "dateTimeIssued": "2026-12-27T15:09:24Z",
+      "issuedUtcDate": "2026-12-27",
+      "issuedCairoDate": "2026-12-27",
+      "receiptNumberDate": "2026-12-27",
+      "dateTimeReceived": "2026-12-28T13:16:34.0942478Z",
+      "totalAmount": 8750.00018,
+      "status": "Invalid",
+      "errors": [
+        {
+          "stepId": "17",
+          "stepName": "Step 05",
+          "stepNameAr": "خطوة 05",
+          "errorCode": "REV",
+          "code": "Rule16",
+          "message": "Total amount must have maximum fraction length of 5",
+          "messageAr": "يجب أن يكون إجمالي القيمة بحد أقصى للكسر 5"
+        }
+      ],
+      "crossCheck": {
+        "foundInLocalReceiptsErr": false,
+        "localErrMatch": null,
+        "foundInLocalReceiptsAcceptedTable": true,
+        "localReceiptsMatch": {
+          "recDate": "2026-12-27",
+          "uuid": "89131b6fa0f923759b758f5c114e88f62cf299ff24272ad376941fda64545b18"
+        }
+      }
+    }
+  ],
+  "localReceiptsErr3DaySummary": {
+    "fromDate": "2026-12-26",
+    "toDate": "2026-12-28",
+    "byDate": [
+      {
+        "date": "2026-12-28",
+        "totalRows": 837,
+        "uniqueDocs": 13,
+        "uniqueDocsInLocalReceipts": 13,
+        "errorCodes": [
+          {
+            "code": "CF311",
+            "count": 202
+          },
+          {
+            "code": "CF317",
+            "count": 6
+          }
+        ]
+      },
+      {
+        "date": "2026-12-27",
+        "totalRows": 111,
+        "uniqueDocs": 89,
+        "uniqueDocsInLocalReceipts": 89,
+        "errorCodes": [
+          {
+            "code": "CF317",
+            "count": 111
+          }
+        ]
+      },
+      {
+        "date": "2026-12-26",
+        "totalRows": 465,
+        "uniqueDocs": 16,
+        "uniqueDocsInLocalReceipts": 15,
+        "errorCodes": [
+          {
+            "code": "CF317",
+            "count": 215
+          },
+          {
+            "code": "CF311",
+            "count": 148
+          }
+        ]
+      }
+    ],
+    "byDateAndBranch": [
+      {
+        "date": "2026-12-28",
+        "branchCode": 4,
+        "branchName": "Orental121",
+        "totalRows": 1,
+        "uniqueDocs": 1,
+        "uniqueDocsInLocalReceipts": 1,
+        "errorCodes": [
+          {
+            "code": "CF317",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "date": "2026-12-28",
+        "branchCode": 5,
+        "branchName": "Steak420",
+        "totalRows": 1,
+        "uniqueDocs": 1,
+        "uniqueDocsInLocalReceipts": 1,
+        "errorCodes": [
+          {
+            "code": "CF317",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "date": "2026-12-28",
+        "branchCode": 109,
+        "branchName": "Discovery",
+        "totalRows": 4,
+        "uniqueDocs": 1,
+        "uniqueDocsInLocalReceipts": 1,
+        "errorCodes": [
+          {
+            "code": "CF317",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "date": "2026-12-28",
+        "branchCode": 113,
+        "branchName": "Ancient",
+        "totalRows": 2,
+        "uniqueDocs": 2,
+        "uniqueDocsInLocalReceipts": 2,
+        "errorCodes": [
+          {
+            "code": "CF317",
+            "count": 2
+          }
+        ]
+      },
+      {
+        "date": "2026-12-28",
+        "branchCode": 114,
+        "branchName": "VR1",
+        "totalRows": 1,
+        "uniqueDocs": 1,
+        "uniqueDocsInLocalReceipts": 1,
+        "errorCodes": [
+          {
+            "code": "CF317",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "date": "2026-12-28",
+        "branchCode": 1003,
+        "branchName": "thegate (Car3 - البوابة)",
+        "totalRows": 21,
+        "uniqueDocs": 1,
+        "uniqueDocsInLocalReceipts": 1,
+        "errorCodes": [
+          {
+            "code": "CF311",
+            "count": 21
+          }
+        ]
+      },
+      {
+        "date": "2026-12-28",
+        "branchCode": 1005,
+        "branchName": "Car_discovery (كرفان ديسكفري)",
+        "totalRows": 22,
+        "uniqueDocs": 1,
+        "uniqueDocsInLocalReceipts": 1,
+        "errorCodes": [
+          {
+            "code": "CF311",
+            "count": 22
+          }
+        ]
+      },
+      {
+        "date": "2026-12-28",
+        "branchCode": 1007,
+        "branchName": "thedarkness (Car7 - الظلام)",
+        "totalRows": 22,
+        "uniqueDocs": 1,
+        "uniqueDocsInLocalReceipts": 1,
+        "errorCodes": [
+          {
+            "code": "CF311",
+            "count": 22
+          }
+        ]
+      },
+      {
+        "date": "2026-12-28",
+        "branchCode": 1023,
+        "branchName": "Limo (ليمو)",
+        "totalRows": 742,
+        "uniqueDocs": 3,
+        "uniqueDocsInLocalReceipts": 3,
+        "errorCodes": [
+          {
+            "code": "CF311",
+            "count": 116
+          }
+        ]
+      },
+      {
+        "date": "2026-12-28",
+        "branchCode": 1025,
+        "branchName": "BonBon (بونبون)",
+        "totalRows": 21,
+        "uniqueDocs": 1,
+        "uniqueDocsInLocalReceipts": 1,
+        "errorCodes": [
+          {
+            "code": "CF311",
+            "count": 21
+          }
+        ]
+      },
+      {
+        "date": "2026-12-27",
+        "branchCode": 110,
+        "branchName": "movie",
+        "totalRows": 2,
+        "uniqueDocs": 1,
+        "uniqueDocsInLocalReceipts": 1,
+        "errorCodes": [
+          {
+            "code": "CF317",
+            "count": 2
+          }
+        ]
+      },
+      {
+        "date": "2026-12-27",
+        "branchCode": 111,
+        "branchName": "rocket",
+        "totalRows": 16,
+        "uniqueDocs": 4,
+        "uniqueDocsInLocalReceipts": 4,
+        "errorCodes": [
+          {
+            "code": "CF317",
+            "count": 16
+          }
+        ]
+      },
+      {
+        "date": "2026-12-27",
+        "branchCode": 117,
+        "branchName": "ZOO",
+        "totalRows": 75,
+        "uniqueDocs": 75,
+        "uniqueDocsInLocalReceipts": 75,
+        "errorCodes": [
+          {
+            "code": "CF317",
+            "count": 75
+          }
+        ]
+      },
+      {
+        "date": "2026-12-27",
+        "branchCode": 1021,
+        "branchName": "Doby (دوبى)",
+        "totalRows": 10,
+        "uniqueDocs": 5,
+        "uniqueDocsInLocalReceipts": 5,
+        "errorCodes": [
+          {
+            "code": "CF317",
+            "count": 10
+          }
+        ]
+      },
+      {
+        "date": "2026-12-27",
+        "branchCode": 1023,
+        "branchName": "Limo (ليمو)",
+        "totalRows": 4,
+        "uniqueDocs": 2,
+        "uniqueDocsInLocalReceipts": 2,
+        "errorCodes": [
+          {
+            "code": "CF317",
+            "count": 4
+          }
+        ]
+      },
+      {
+        "date": "2026-12-27",
+        "branchCode": 1025,
+        "branchName": "BonBon (بونبون)",
+        "totalRows": 3,
+        "uniqueDocs": 1,
+        "uniqueDocsInLocalReceipts": 1,
+        "errorCodes": [
+          {
+            "code": "CF317",
+            "count": 3
+          }
+        ]
+      },
+      {
+        "date": "2026-12-27",
+        "branchCode": 1030,
+        "branchName": "altaawws",
+        "totalRows": 1,
+        "uniqueDocs": 1,
+        "uniqueDocsInLocalReceipts": 1,
+        "errorCodes": [
+          {
+            "code": "CF317",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "date": "2026-12-26",
+        "branchCode": 4,
+        "branchName": "Orental121",
+        "totalRows": 4,
+        "uniqueDocs": 4,
+        "uniqueDocsInLocalReceipts": 4,
+        "errorCodes": [
+          {
+            "code": "CF317",
+            "count": 4
+          }
+        ]
+      },
+      {
+        "date": "2026-12-26",
+        "branchCode": 5,
+        "branchName": "Steak420",
+        "totalRows": 1,
+        "uniqueDocs": 1,
+        "uniqueDocsInLocalReceipts": 1,
+        "errorCodes": [
+          {
+            "code": "CF317",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "date": "2026-12-26",
+        "branchCode": 109,
+        "branchName": "Discovery",
+        "totalRows": 3,
+        "uniqueDocs": 3,
+        "uniqueDocsInLocalReceipts": 3,
+        "errorCodes": [
+          {
+            "code": "CF317",
+            "count": 3
+          }
+        ]
+      },
+      {
+        "date": "2026-12-26",
+        "branchCode": 112,
+        "branchName": "TOPSPIN",
+        "totalRows": 7,
+        "uniqueDocs": 4,
+        "uniqueDocsInLocalReceipts": 4,
+        "errorCodes": [
+          {
+            "code": "CF317",
+            "count": 4
+          }
+        ]
+      },
+      {
+        "date": "2026-12-26",
+        "branchCode": 1005,
+        "branchName": "Car_discovery (كرفان ديسكفري)",
+        "totalRows": 21,
+        "uniqueDocs": 1,
+        "uniqueDocsInLocalReceipts": 1,
+        "errorCodes": [
+          {
+            "code": "CF311",
+            "count": 21
+          }
+        ]
+      },
+      {
+        "date": "2026-12-26",
+        "branchCode": 1010,
+        "branchName": "Egyptian (Car10 - المصرى)",
+        "totalRows": 21,
+        "uniqueDocs": 1,
+        "uniqueDocsInLocalReceipts": 1,
+        "errorCodes": [
+          {
+            "code": "CF311",
+            "count": 21
+          }
+        ]
+      },
+      {
+        "date": "2026-12-26",
+        "branchCode": 1015,
+        "branchName": "Potato (Car15 - البطاطس)",
+        "totalRows": 21,
+        "uniqueDocs": 1,
+        "uniqueDocsInLocalReceipts": 1,
+        "errorCodes": [
+          {
+            "code": "CF311",
+            "count": 21
+          }
+        ]
+      },
+      {
+        "date": "2026-12-26",
+        "branchCode": 1024,
+        "branchName": "Toyes (تويز)",
+        "totalRows": 387,
+        "uniqueDocs": 1,
+        "uniqueDocsInLocalReceipts": 0,
+        "errorCodes": [
+          {
+            "code": "CF317",
+            "count": 203
+          },
+          {
+            "code": "CF311",
+            "count": 85
+          }
+        ]
+      }
+    ]
+  },
+  "localErrCrossCheck": [
+    {
+      "id": "8028572",
+      "docNo": "3",
+      "receiptNumber": "Orental121_4_2026-12-28_3",
+      "branchCode": 4,
+      "branchName": "Orental121",
+      "errDate": "2026-12-28",
+      "uuid": "b0af2b7e48ff6acb3903a7b66119cfebb7acf38dd49972f0745ddc6081cdf966",
+      "submissionId": "",
+      "documentType": "SC",
+      "posSerial": "MXL6020SQ4",
+      "dateTimeIssuedFromJson": "2026-12-28T15:05:34Z",
+      "totalAmount": 72.8,
+      "attempts": 1,
+      "latestRowHadEmptyDetails": false,
+      "errorCodes": [
+        "CF317"
+      ],
+      "errorMessage": "[CF317] seller device serial is different from the issuer device serial (receipts.seller.deviceSerialNumber)",
+      "inLocalReceipts": true,
+      "statusOnEta": "RESOLVED_ON_ETA_VALID",
+      "matchedEtaValidUuid": "5481774d1784760ffeeb2ce303615abd835e98de1225d9adfe83869c31a001ca",
+      "matchedEtaValidIssued": "2026-12-28T15:05:34Z",
+      "matchedEtaInvalidUuid": null
+    },
+    {
+      "id": "8028553",
+      "docNo": "15",
+      "receiptNumber": "Steak_5_2026-12-28_15",
+      "branchCode": 5,
+      "branchName": "Steak420",
+      "errDate": "2026-12-28",
+      "uuid": "7fb52c9e1c225dcd4d2583d6132fd1d545a6a694e78ad2e45bb1f5c79b95ec13",
+      "submissionId": "",
+      "documentType": "SC",
+      "posSerial": "MXL6020SN3",
+      "dateTimeIssuedFromJson": "2026-12-28T15:00:42Z",
+      "totalAmount": 11608.8,
+      "attempts": 1,
+      "latestRowHadEmptyDetails": false,
+      "errorCodes": [
+        "CF317"
+      ],
+      "errorMessage": "[CF317] seller device serial is different from the issuer device serial (receipts.seller.deviceSerialNumber)",
+      "inLocalReceipts": true,
+      "statusOnEta": "STILL_UNRESOLVED_SYNC_ERR",
+      "matchedEtaValidUuid": null,
+      "matchedEtaValidIssued": null,
+      "matchedEtaInvalidUuid": null
+    },
+    {
+      "id": "8028621",
+      "docNo": "5",
+      "receiptNumber": "Discovery_109_2026-12-28_5",
+      "branchCode": 109,
+      "branchName": "Discovery",
+      "errDate": "2026-12-28",
+      "uuid": "c9dec8c7742dd7dcc4a2422eeb1824a0ba08f14ec451305d632f2c2a01ae164f",
+      "submissionId": "",
+      "documentType": "SN",
+      "posSerial": "4CE0180PDK",
+      "dateTimeIssuedFromJson": "2026-12-28T15:54:20Z",
+      "totalAmount": 15250,
+      "attempts": 4,
+      "latestRowHadEmptyDetails": true,
+      "errorCodes": [
+        "CF317"
+      ],
+      "errorMessage": "[CF317] seller device serial is different from the issuer device serial (receipts.seller.deviceSerialNumber)",
+      "inLocalReceipts": true,
+      "statusOnEta": "RESOLVED_ON_ETA_VALID",
+      "matchedEtaValidUuid": "eb545a04142c59ad19095e18ead556888b45279029b9253e2632b7d830a50ca4",
+      "matchedEtaValidIssued": "2026-12-28T15:54:20Z",
+      "matchedEtaInvalidUuid": null
+    },
+    {
+      "id": "8028610",
+      "docNo": "1",
+      "receiptNumber": "Ancient_113_2026-12-28_1",
+      "branchCode": 113,
+      "branchName": "Ancient",
+      "errDate": "2026-12-28",
+      "uuid": "af809bb78a4b3933f8e24ca445bca32d02ffedb8e670f3cf6b9b8889d91ef66f",
+      "submissionId": "",
+      "documentType": "SN",
+      "posSerial": "GVSHQL1",
+      "dateTimeIssuedFromJson": "2026-12-28T15:47:41Z",
+      "totalAmount": 1620,
+      "attempts": 1,
+      "latestRowHadEmptyDetails": false,
+      "errorCodes": [
+        "CF317"
+      ],
+      "errorMessage": "[CF317] seller device serial is different from the issuer device serial (receipts.seller.deviceSerialNumber)",
+      "inLocalReceipts": true,
+      "statusOnEta": "RESOLVED_ON_ETA_VALID",
+      "matchedEtaValidUuid": "a3bda17281f2399bed583f83d217665d0d32d26eba9a101afd61dbbddcfbb5d7",
+      "matchedEtaValidIssued": "2026-12-28T15:47:41Z",
+      "matchedEtaInvalidUuid": null
+    },
+    {
+      "id": "8028612",
+      "docNo": "2",
+      "receiptNumber": "Ancient_113_2026-12-28_2",
+      "branchCode": 113,
+      "branchName": "Ancient",
+      "errDate": "2026-12-28",
+      "uuid": "96313e5b090b10587be75ee15c885f268cd46eca918ce045e557133e8908347b",
+      "submissionId": "",
+      "documentType": "SN",
+      "posSerial": "GVSHQL1",
+      "dateTimeIssuedFromJson": "2026-12-28T15:48:15Z",
+      "totalAmount": 3500,
+      "attempts": 1,
+      "latestRowHadEmptyDetails": false,
+      "errorCodes": [
+        "CF317"
+      ],
+      "errorMessage": "[CF317] seller device serial is different from the issuer device serial (receipts.seller.deviceSerialNumber)",
+      "inLocalReceipts": true,
+      "statusOnEta": "RESOLVED_ON_ETA_VALID",
+      "matchedEtaValidUuid": "329c541e3dfb06f3da877973fdb4f3979d18a24caa141b80272f7600195f6b26",
+      "matchedEtaValidIssued": "2026-12-28T15:48:15Z",
+      "matchedEtaInvalidUuid": null
+    },
+    {
+      "id": "8028607",
+      "docNo": "1",
+      "receiptNumber": "VR1_114_2026-12-28_1",
+      "branchCode": 114,
+      "branchName": "VR1",
+      "errDate": "2026-12-28",
+      "uuid": "9b8e4aef303d5478957d1be432573eea2fea5d6d3e3e7f55672e72fd3e617c6f",
+      "submissionId": "",
+      "documentType": "SN",
+      "posSerial": "5WGMDQ1",
+      "dateTimeIssuedFromJson": "2026-12-28T15:44:26Z",
+      "totalAmount": 1400,
+      "attempts": 1,
+      "latestRowHadEmptyDetails": false,
+      "errorCodes": [
+        "CF317"
+      ],
+      "errorMessage": "[CF317] seller device serial is different from the issuer device serial (receipts.seller.deviceSerialNumber)",
+      "inLocalReceipts": true,
+      "statusOnEta": "RESOLVED_ON_ETA_VALID",
+      "matchedEtaValidUuid": "f4ee6f5405b976822c2e4c9fe5636244db7b8b9ef488532a79b96ff1ea54a3f7",
+      "matchedEtaValidIssued": "2026-12-28T15:44:26Z",
+      "matchedEtaInvalidUuid": null
+    },
+    {
+      "id": "8029405",
+      "docNo": "2",
+      "receiptNumber": "thegate_1003_2026-12-28_2",
+      "branchCode": 1003,
+      "branchName": "thegate (Car3 - البوابة)",
+      "errDate": "2026-12-28",
+      "uuid": "dde98caefbd193af0aebd9ce53676813ddbbde8cf000e3de1c5e0bb197a18d0f",
+      "submissionId": "",
+      "documentType": "SR",
+      "posSerial": "MXL11413R5",
+      "dateTimeIssuedFromJson": "2026-12-28T23:55:00Z",
+      "totalAmount": 565,
+      "attempts": 21,
+      "latestRowHadEmptyDetails": false,
+      "errorCodes": [
+        "CF311"
+      ],
+      "errorMessage": "[CF311] Document issuance date time is in the future (receipts.datetimeissued)",
+      "inLocalReceipts": true,
+      "statusOnEta": "RESOLVED_ON_ETA_VALID",
+      "matchedEtaValidUuid": "973ed30dd900f4706c93f7dfd3399a959dfd5f0776010f630d51e06f50580df0",
+      "matchedEtaValidIssued": "2026-12-28T00:00:34Z",
+      "matchedEtaInvalidUuid": null
+    },
+    {
+      "id": "8029408",
+      "docNo": "1",
+      "receiptNumber": "Car_discovery_1005_2026-12-28_1",
+      "branchCode": 1005,
+      "branchName": "Car_discovery (كرفان ديسكفري)",
+      "errDate": "2026-12-28",
+      "uuid": "cbb988433f0cf7c522c1a8151d505c7039807849e8e9a2ef25164b0611a56eb8",
+      "submissionId": "",
+      "documentType": "SR",
+      "posSerial": "MXL1162LFM",
+      "dateTimeIssuedFromJson": "2026-12-28T23:55:31Z",
+      "totalAmount": 1535,
+      "attempts": 22,
+      "latestRowHadEmptyDetails": false,
+      "errorCodes": [
+        "CF311"
+      ],
+      "errorMessage": "[CF311] Document issuance date time is in the future (receipts.datetimeissued)",
+      "inLocalReceipts": true,
+      "statusOnEta": "RESOLVED_ON_ETA_VALID",
+      "matchedEtaValidUuid": "e20c75150d38bc12bb95ef603aab2d8b09e4f68ab3fe65c370eaf8fb996102d8",
+      "matchedEtaValidIssued": "2026-12-28T00:01:06Z",
+      "matchedEtaInvalidUuid": null
+    },
+    {
+      "id": "8029413",
+      "docNo": "1",
+      "receiptNumber": "thedarkness_1007_2026-12-28_1",
+      "branchCode": 1007,
+      "branchName": "thedarkness (Car7 - الظلام)",
+      "errDate": "2026-12-28",
+      "uuid": "8b57ac1d9257e1a3657d8cb5862e717c9ec2159dfe22fbc7d3ece3f2be927e47",
+      "submissionId": "",
+      "documentType": "SR",
+      "posSerial": "MXL1162LFM",
+      "dateTimeIssuedFromJson": "2026-12-28T23:56:42Z",
+      "totalAmount": 240,
+      "attempts": 22,
+      "latestRowHadEmptyDetails": false,
+      "errorCodes": [
+        "CF311"
+      ],
+      "errorMessage": "[CF311] Document issuance date time is in the future (receipts.datetimeissued)",
+      "inLocalReceipts": true,
+      "statusOnEta": "RESOLVED_ON_ETA_VALID",
+      "matchedEtaValidUuid": "0365ece09fe275b089cdfe4f78ebed646c02b716f7eab7941be99e1039b14aed",
+      "matchedEtaValidIssued": "2026-12-28T00:02:20Z",
+      "matchedEtaInvalidUuid": null
+    },
+    {
+      "id": "8028534",
+      "docNo": "1",
+      "receiptNumber": "Limo_1023_2026-12-28_1",
+      "branchCode": 1023,
+      "branchName": "Limo (ليمو)",
+      "errDate": "2026-12-28",
+      "uuid": "58235c177faf2cfc44f102b517810661b9d81ee1a682eebb97be0dcd1794efc2",
+      "submissionId": "",
+      "documentType": "SR",
+      "posSerial": "MXL0160PXD",
+      "dateTimeIssuedFromJson": "2026-12-28T14:55:19Z",
+      "totalAmount": 5000,
+      "attempts": 346,
+      "latestRowHadEmptyDetails": true,
+      "errorCodes": [
+        "CF311"
+      ],
+      "errorMessage": "[CF311] Document issuance date time is in the future (receipts.datetimeissued)",
+      "inLocalReceipts": true,
+      "statusOnEta": "RESOLVED_ON_ETA_VALID",
+      "matchedEtaValidUuid": "58235c177faf2cfc44f102b517810661b9d81ee1a682eebb97be0dcd1794efc2",
+      "matchedEtaValidIssued": "2026-12-28T14:55:19Z",
+      "matchedEtaInvalidUuid": null
+    },
+    {
+      "id": "8029409",
+      "docNo": "2",
+      "receiptNumber": "Limo_1023_2026-12-28_2",
+      "branchCode": 1023,
+      "branchName": "Limo (ليمو)",
+      "errDate": "2026-12-28",
+      "uuid": "6e156795785aa76187069fef00b9c15e4f3f24dda579f8ab61044f9460de1e2c",
+      "submissionId": "",
+      "documentType": "SR",
+      "posSerial": "MXL0160PXD",
+      "dateTimeIssuedFromJson": "2026-12-28T23:56:20Z",
+      "totalAmount": 3310,
+      "attempts": 374,
+      "latestRowHadEmptyDetails": false,
+      "errorCodes": [
+        "CF311"
+      ],
+      "errorMessage": "[CF311] Document issuance date time is in the future (receipts.datetimeissued)",
+      "inLocalReceipts": true,
+      "statusOnEta": "RESOLVED_ON_ETA_VALID",
+      "matchedEtaValidUuid": "6aa42433b3337be1a613f63c8b91a5e609a1886d9a4d5842ca6c1cfc6f134d2a",
+      "matchedEtaValidIssued": "2026-12-28T00:01:56Z",
+      "matchedEtaInvalidUuid": null
+    },
+    {
+      "id": "8029410",
+      "docNo": "5",
+      "receiptNumber": "Limo_1023_2026-12-28_5",
+      "branchCode": 1023,
+      "branchName": "Limo (ليمو)",
+      "errDate": "2026-12-28",
+      "uuid": "3ba8a21faea6953496aa0796d61d996c3ad3b94d58b0aa05ed46c33293b95608",
+      "submissionId": "",
+      "documentType": "SR",
+      "posSerial": "MXL0160PXD",
+      "dateTimeIssuedFromJson": "2026-12-28T23:56:21Z",
+      "totalAmount": 130,
+      "attempts": 22,
+      "latestRowHadEmptyDetails": false,
+      "errorCodes": [
+        "CF311"
+      ],
+      "errorMessage": "[CF311] Document issuance date time is in the future (receipts.datetimeissued)",
+      "inLocalReceipts": true,
+      "statusOnEta": "RESOLVED_ON_ETA_VALID",
+      "matchedEtaValidUuid": "67b74eefdace07ddeacd5dbbb0a90d73cb57edf6de347be87563227404fc6d0b",
+      "matchedEtaValidIssued": "2026-12-28T00:01:58Z",
+      "matchedEtaInvalidUuid": null
+    },
+    {
+      "id": "8029404",
+      "docNo": "1",
+      "receiptNumber": "BONBON_1025_2026-12-28_1",
+      "branchCode": 1025,
+      "branchName": "BonBon (بونبون)",
+      "errDate": "2026-12-28",
+      "uuid": "2b4626cb63a78f836fe0b6329623857c03d7a3a49c50e0e6a863cb967f1e3bc4",
+      "submissionId": "",
+      "documentType": "SR",
+      "posSerial": "4CYYLN1",
+      "dateTimeIssuedFromJson": "2026-12-28T23:54:34Z",
+      "totalAmount": 155,
+      "attempts": 21,
+      "latestRowHadEmptyDetails": false,
+      "errorCodes": [
+        "CF311"
+      ],
+      "errorMessage": "[CF311] Document issuance date time is in the future (receipts.datetimeissued)",
+      "inLocalReceipts": true,
+      "statusOnEta": "RESOLVED_ON_ETA_VALID",
+      "matchedEtaValidUuid": "ee2a9387415193e265cb94b5313706477ac503e5a6de9d0eb345bebe8c79e069",
+      "matchedEtaValidIssued": "2026-12-28T00:00:05Z",
+      "matchedEtaInvalidUuid": null
+    }
+  ]
+}
