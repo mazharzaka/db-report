@@ -20,10 +20,16 @@ import {
 import {
   readStep2DayCache,
   saveStep2DayResult,
+  saveStep2PeriodResult,
   acknowledgeStep2DayUpdate,
   mergeTargetedRecheckIntoCache,
   readSyncMeta,
 } from "./step2Cache.js";
+import {
+  getPeriodUtcBounds,
+  getPeriodIdForTimeStr,
+  isTransientUnverifiedReceipt,
+} from "./step2Periods.js";
 
 let tokenCache = null;
 
@@ -3461,12 +3467,16 @@ export async function getStep2PortalAudit({
           cache: {
             hit: true,
             status: cachedDay.status,
+            schemaVersion: cachedDay.schemaVersion || 1,
+            isLegacy: Boolean(cachedDay.isLegacy),
             updatedAt: cachedDay.updatedAt,
             lastAttemptAt: cachedDay.lastAttemptAt,
+            lastSuccessAt: cachedDay.lastSuccessAt ?? null,
             lastAttemptStatus: cachedDay.lastAttemptStatus,
             hasNewUpdate: Boolean(cachedDay.hasNewUpdate),
             lastSyncRunAt: syncMeta.lastSyncRunAt,
             syncStatus: syncMeta.syncStatus,
+            periods: Array.isArray(cachedDay.periods) ? cachedDay.periods : null,
           },
         },
       };
@@ -4385,12 +4395,16 @@ export async function getStep2PortalAudit({
         cache: {
           hit: false,
           status: finalRecord?.status || "PARTIAL",
+          schemaVersion: finalRecord?.schemaVersion || 1,
+          isLegacy: Boolean(finalRecord?.isLegacy),
           updatedAt: finalRecord?.updatedAt || null,
           lastAttemptAt: finalRecord?.lastAttemptAt || null,
+          lastSuccessAt: finalRecord?.lastSuccessAt ?? null,
           lastAttemptStatus: finalRecord?.lastAttemptStatus || null,
           hasNewUpdate: Boolean(finalRecord?.hasNewUpdate),
           lastSyncRunAt: syncMeta.lastSyncRunAt,
           syncStatus: syncMeta.syncStatus,
+          periods: Array.isArray(finalRecord?.periods) ? finalRecord.periods : null,
         },
       },
     };
@@ -4398,4 +4412,516 @@ export async function getStep2PortalAudit({
 
   return freshResult;
 }
+
+/**
+ * استعلام خفيف (READ-ONLY WITH NOLOCK) لعدّ فواتير POS_Post حسب الفترات P1..P4
+ * وحساب فواتير منتصف الليل (00:00–03:59) ليوم واحد.
+ */
+export async function getPosPeriodCountsForDate(date) {
+  const targetDate = String(date ?? "").trim().slice(0, 10);
+  const nextDate = addDaysYmd(targetDate, 1);
+  const mainPool = await getPool();
+  const req = createRequest(mainPool);
+  req.input("targetDate", sql.Date, targetDate);
+  req.input("nextDate", sql.Date, nextDate);
+
+  const res = await req.query(`
+    SELECT
+      DATEPART(hour, Inv_Time) AS invHour,
+      COUNT(*) AS cnt
+    FROM dbo.POS_Post WITH (NOLOCK)
+    WHERE Doc_Date >= @targetDate AND Doc_Date < @nextDate
+      AND (Void IS NULL OR Void <> 1)
+    GROUP BY DATEPART(hour, Inv_Time);
+  `);
+
+  const periodCounts = { P1: 0, P2: 0, P3: 0, P4: 0 };
+  let lateNightCount = 0;
+
+  for (const row of res.recordset || []) {
+    const h = row.invHour === null || row.invHour === undefined ? 0 : Number(row.invHour);
+    const cnt = Number(row.cnt || 0);
+    if (h >= 0 && h < 4) lateNightCount += cnt;
+    if (h >= 0 && h < 9) periodCounts.P1 += cnt;
+    else if (h >= 9 && h < 13) periodCounts.P2 += cnt;
+    else if (h >= 13 && h < 17) periodCounts.P3 += cnt;
+    else periodCounts.P4 += cnt;
+  }
+
+  return { date: targetDate, periodCounts, lateNightCount };
+}
+
+/**
+ * فحص فترة واحدة فقط (P1..P4) من اليوم (READ-ONLY ضد SQL Server وETA).
+ * يتخطى الإيصالات المتحقق منها مسبقاً ويصنف غير المتحقق إلى مؤقت (transient) ونهائي (terminal).
+ */
+export async function fetchStep2Period(date, periodId, { nowMs = Date.now() } = {}) {
+  const targetDate = String(date ?? "").trim().slice(0, 10);
+  const bounds = getPeriodUtcBounds(targetDate, periodId);
+
+  if (nowMs < bounds.fromUtcMs) {
+    return { skipped: true, reason: "PENDING_FUTURE_PERIOD", date: targetDate, periodId };
+  }
+
+  const nextDate = addDaysYmd(targetDate, 1);
+  const [etaPool, mainPool] = await Promise.all([getEtaPool(), getPool()]);
+
+  // 1. Read POS_Post times for this date to map receipts accurately to P1..P4
+  const posReq = createRequest(mainPool);
+  posReq.input("targetDate", sql.Date, targetDate);
+  posReq.input("nextDate", sql.Date, nextDate);
+
+  const recReq = createEtaRequest(etaPool);
+  recReq.input("targetDate", sql.Date, targetDate);
+  recReq.input("nextDate", sql.Date, nextDate);
+
+  const errReq = createEtaRequest(etaPool);
+  errReq.input("targetDate", sql.Date, targetDate);
+  errReq.input("nextDate", sql.Date, nextDate);
+
+  const [nameByBranch, pcPosRes, posTimeRes, recRes, errRes] = await Promise.all([
+    buildBranchNameMap(mainPool, etaPool),
+    createEtaRequest(etaPool).query(`
+      SELECT Branch_Code AS branchCode, posserial
+      FROM dbo.PC_Pos WITH (NOLOCK)
+      ORDER BY CASE WHEN (stop = 0 OR stop IS NULL) THEN 0 ELSE 1 END, id ASC;
+    `),
+    posReq
+      .query(`
+        SELECT
+          Branch_Code AS branchCode,
+          Doc_NO AS docNo,
+          CONVERT(varchar(8), Inv_Time, 108) AS invTime
+        FROM dbo.POS_Post WITH (NOLOCK)
+        WHERE Doc_Date >= @targetDate AND Doc_Date < @nextDate
+          AND (Void IS NULL OR Void <> 1);
+      `)
+      .catch(() => ({ recordset: [] })),
+    recReq.query(`
+      SELECT
+        Branch_Code AS branchCode,
+        Doc_no AS docNo,
+        Doc_no_ETA AS docNoEta,
+        uuid,
+        submissionId,
+        Total AS total,
+        CONVERT(varchar(8), DTime, 108) AS dTimeStr
+      FROM dbo.receipts WITH (NOLOCK)
+      WHERE [Date] >= @targetDate AND [Date] < @nextDate;
+    `),
+    errReq.query(`
+      WITH Ranked AS (
+        SELECT
+          Doc_no AS docNo,
+          Doc_no_ETA AS docNoEta,
+          Branch_Code AS branchCode,
+          uuid,
+          submissionId,
+          Total AS total,
+          CAST(details AS nvarchar(max)) AS details,
+          CASE WHEN Total IS NULL THEN CAST([JSON] AS nvarchar(max)) ELSE NULL END AS rawJson,
+          ROW_NUMBER() OVER (PARTITION BY Doc_no_ETA ORDER BY id DESC) AS rn,
+          COUNT(*) OVER (PARTITION BY Doc_no_ETA) AS attempts
+        FROM dbo.receipts_err WITH (NOLOCK)
+        WHERE [Date] >= @targetDate AND [Date] < @nextDate
+      )
+      SELECT * FROM Ranked WHERE rn = 1;
+    `),
+  ]);
+
+  const posTimeMap = new Map();
+  let posCountInPeriod = 0;
+  for (const r of posTimeRes.recordset || []) {
+    const key = `${Number(r.branchCode)}::${String(r.docNo)}`;
+    const t = cleanField(r.invTime);
+    posTimeMap.set(key, t);
+    if (getPeriodIdForTimeStr(t) === periodId) {
+      posCountInPeriod += 1;
+    }
+  }
+
+  const resolveRowPeriod = (branchCode, docNo, dTimeStr) => {
+    const key = `${Number(branchCode)}::${String(docNo)}`;
+    const invT = posTimeMap.get(key);
+    if (invT) return getPeriodIdForTimeStr(invT);
+    if (dTimeStr) return getPeriodIdForTimeStr(dTimeStr);
+    return "P1";
+  };
+
+  const periodRecRows = (recRes.recordset || []).filter((r) =>
+    resolveRowPeriod(r.branchCode, r.docNo, r.dTimeStr) === periodId
+  );
+  const periodErrRows = (errRes.recordset || []).filter((r) => {
+    const jsonMeta = parseStep2LocalErrJsonMeta(r.rawJson);
+    const t = posTimeMap.get(`${Number(r.branchCode)}::${String(r.docNo)}`) ||
+      (jsonMeta.dateTimeIssued ? jsonMeta.dateTimeIssued.slice(11, 19) : "");
+    return getPeriodIdForTimeStr(t) === periodId;
+  });
+
+  // 2. Empty period fast-path (no ETA calls!)
+  if (posCountInPeriod === 0 && periodRecRows.length === 0 && periodErrRows.length === 0) {
+    const emptyAudit = {
+      date: targetDate,
+      periodId,
+      totals: {
+        validCount: 0,
+        validTotal: 0,
+        localReceiptsCount: 0,
+        invalidCount: 0,
+        invalidTotal: 0,
+        unverifiedLocalCount: 0,
+        localErrCount: 0,
+        localErrResolvedCount: 0,
+        localErrUnresolvedCount: 0,
+      },
+      branches: [],
+      meta: { mode: "READ_ONLY", source: "empty_period_skip", etaUpstreamError: null },
+    };
+    const saved = saveStep2PeriodResult(targetDate, periodId, emptyAudit, {
+      posCount: 0,
+      verifiedCount: 0,
+      transientCount: 0,
+      terminalCount: 0,
+      nowMs,
+    });
+    return { skipped: false, empty: true, ...saved };
+  }
+
+  // 3. Collect already-verified UUIDs from existing cache to avoid redundant ETA detail calls
+  const existingDay = readStep2DayCache(targetDate);
+  const alreadyVerifiedUuids = new Set();
+  if (existingDay?.data?.branches) {
+    for (const b of existingDay.data.branches) {
+      for (const inv of b.invalidReceipts || []) {
+        if (inv.uuid) alreadyVerifiedUuids.add(String(inv.uuid).toLowerCase());
+      }
+    }
+  }
+
+  const branchCodesBySerial = new Map();
+  for (const r of pcPosRes.recordset || []) {
+    if (r.branchCode === null || r.branchCode === undefined) continue;
+    const code = Number(r.branchCode);
+    const rawSerial = cleanField(r.posserial);
+    const normSerial = normalizeBranchPosSerial(code, rawSerial);
+    for (const s of [normSerial, rawSerial]) {
+      if (!s) continue;
+      const upper = s.toUpperCase();
+      if (!branchCodesBySerial.has(upper)) branchCodesBySerial.set(upper, []);
+      if (!branchCodesBySerial.get(upper).includes(code)) {
+        branchCodesBySerial.get(upper).push(code);
+      }
+    }
+  }
+
+  const getBranchName = (code) => {
+    if (code === null || code === undefined) return "غير معروف";
+    return nameByBranch.get(Number(code)) || `فرع ${code}`;
+  };
+
+  let tokenError = null;
+  const token = await getCachedEtaAccessToken({ timeoutMs: 5_000, maxRetries: 1 }).catch((err) => {
+    tokenError = err;
+    return null;
+  });
+
+  const telemetry = { timeoutOrSocketCount: 0, http5xxCount: 0, http429Count: 0 };
+  const upstreamFailures = [];
+
+  if (!token) {
+    upstreamFailures.push({
+      endpoint: "/connect/token",
+      status: Number(tokenError?.statusCode) || -1,
+      message: tokenError?.message || "تعذر الحصول على توكن بوابة الضرائب",
+    });
+  }
+
+  // 4. ETA Search scoped strictly to this period's UTC bounds
+  const searchReceipts = [];
+  if (token) {
+    let pageNo = 1;
+    const maxPages = 10;
+    while (pageNo <= maxPages) {
+      const qs = new URLSearchParams({
+        DateTimeIssuedFrom: bounds.dateTimeIssuedFrom,
+        DateTimeIssuedTo: bounds.dateTimeIssuedTo,
+        PageNo: String(pageNo),
+        PageSize: "100",
+      });
+      const res = await step2FetchJson(token, `/api/v1/receipts/search?${qs.toString()}`, {
+        timeoutMs: 12_000,
+        maxRetries: 2,
+        backoffMs: 1_500,
+        retryOnTimeout: true,
+        retry500: true,
+        telemetry,
+      });
+      if (!res.ok) {
+        upstreamFailures.push({
+          endpoint: "/api/v1/receipts/search",
+          status: res.status || -2,
+          message: res.error || "ETA search failed",
+        });
+        break;
+      }
+      const list = Array.isArray(res.json?.receipts) ? res.json.receipts : [];
+      searchReceipts.push(...list);
+      const totalPages = Number(res.json?.metadata?.totalPages || 1);
+      if (pageNo >= totalPages || list.length < 100) break;
+      pageNo += 1;
+      await sleep(300);
+    }
+  }
+
+  const validForPeriod = [];
+  const invalidForPeriod = [];
+  const seenValidUuids = new Set();
+  const seenInvalidUuids = new Set();
+
+  // Period ownership per local uuid (POS time based) to avoid counting a receipt in 2 periods
+  const localPeriodByUuid = new Map();
+  for (const row of recRes.recordset || []) {
+    const u = cleanField(row.uuid).toLowerCase();
+    if (u) localPeriodByUuid.set(u, resolveRowPeriod(row.branchCode, row.docNo, row.dTimeStr));
+  }
+  const seenSearchUuids = new Set();
+
+  for (const r of searchReceipts) {
+    const uuid = cleanField(r.uuid);
+    if (uuid) {
+      const lu = uuid.toLowerCase();
+      if (seenSearchUuids.has(lu)) continue;
+      seenSearchUuids.add(lu);
+      const owner = localPeriodByUuid.get(lu);
+      if (owner && owner !== periodId) continue; // belongs to another period
+    }
+    const rn = cleanField(r.receiptNumber);
+    const parsedRn = parseReceiptNumber(rn);
+    const posSerial = cleanField(r.posSerialNumber || r.deviceSerialNumber);
+    const bCode = resolveStep2BranchCode(rn, posSerial, branchCodesBySerial);
+    const status = cleanField(r.status) || "Valid";
+    const itemBase = {
+      docNo: parsedRn.docNo,
+      receiptNumber: rn,
+      branchCode: bCode,
+      branchName: getBranchName(bCode),
+      posSerialNumber: normalizeBranchPosSerial(bCode, posSerial),
+      uuid,
+      submissionUuid: cleanField(r.submissionUuid),
+      dateTimeIssued: cleanField(r.dateTimeIssued),
+      totalAmount: round2(r.totalAmount ?? 0),
+      status,
+      periodId,
+    };
+
+    if (status.toLowerCase() === "invalid") {
+      if (uuid) seenInvalidUuids.add(uuid.toLowerCase());
+      invalidForPeriod.push({
+        ...itemBase,
+        errors: normalizeStep2EtaErrors(r.errors),
+      });
+    } else {
+      if (uuid) {
+        seenValidUuids.add(uuid.toLowerCase());
+        setCachedValidReceipt(uuid, itemBase);
+      }
+      validForPeriod.push(itemBase);
+    }
+  }
+
+  // 5. Backfill only local rows in this period not yet seen and not already verified
+  const unverifiedLocalReceipts = [];
+  const missingLocalRows = periodRecRows.filter((row) => {
+    const u = cleanField(row.uuid).toLowerCase();
+    if (!u) return false;
+    if (seenValidUuids.has(u) || seenInvalidUuids.has(u) || alreadyVerifiedUuids.has(u)) {
+      return false;
+    }
+    return true;
+  });
+
+  const BACKFILL_BUDGET_MS = 15_000;
+  const backfillStartMs = Date.now();
+  let madeCall = false;
+
+  for (const row of missingLocalRows) {
+    const uuid = cleanField(row.uuid);
+    const docNoEta = cleanField(row.docNoEta);
+    const parsedNum = parseReceiptNumber(docNoEta);
+    const bCodeLocal =
+      row.branchCode !== null && row.branchCode !== undefined ? Number(row.branchCode) : parsedNum.branchCode;
+
+    const cachedValid = getCachedValidReceipt(uuid);
+    if (cachedValid) {
+      validForPeriod.push({
+        ...cachedValid,
+        branchCode: cachedValid.branchCode ?? bCodeLocal,
+        branchName: getBranchName(cachedValid.branchCode ?? bCodeLocal),
+        periodId,
+      });
+      seenValidUuids.add(uuid.toLowerCase());
+      continue;
+    }
+
+    if (!token || Date.now() - backfillStartMs >= BACKFILL_BUDGET_MS) {
+      unverifiedLocalReceipts.push({
+        docNo: parsedNum.docNo || (row.docNo !== null ? String(row.docNo) : null),
+        receiptNumber: docNoEta,
+        uuid,
+        submissionId: cleanField(row.submissionId),
+        branchCode: bCodeLocal,
+        branchName: getBranchName(bCodeLocal),
+        totalAmount: row.total !== null && row.total !== undefined ? round2(row.total) : null,
+        receiptDetailsHttpStatus: -2,
+        submissionDetailsHttpStatus: 0,
+        inLocalReceipts: true,
+        periodId,
+      });
+      continue;
+    }
+
+    if (madeCall) await sleep(400);
+    madeCall = true;
+    const detRes = await step2FetchJson(
+      token,
+      `/api/v1/receipts/${encodeURIComponent(uuid)}/details`,
+      { timeoutMs: 10_000, maxRetries: 1, backoffMs: 1_500, retryOnTimeout: true, telemetry }
+    );
+
+    if (detRes.ok && detRes.json?.receipt) {
+      const rec = detRes.json.receipt;
+      const rn = cleanField(rec.receiptNumber) || docNoEta;
+      const status = cleanField(rec.status) || (rec.longId ? "Valid" : "Invalid");
+      const entry = {
+        docNo: parsedNum.docNo || (row.docNo !== null ? String(row.docNo) : null),
+        receiptNumber: rn,
+        branchCode: bCodeLocal,
+        branchName: getBranchName(bCodeLocal),
+        posSerialNumber: normalizeBranchPosSerial(bCodeLocal, cleanField(rec.seller?.deviceSerialNumber)),
+        uuid,
+        submissionUuid: cleanField(detRes.json.submissionUuid || row.submissionId),
+        dateTimeIssued: cleanField(detRes.json.dateTimeIssued || rec.dateTimeIssued),
+        totalAmount: round2(rec.totalAmount ?? row.total ?? 0),
+        status,
+        periodId,
+      };
+      if (status.toLowerCase() === "invalid") {
+        invalidForPeriod.push({ ...entry, errors: normalizeStep2EtaErrors(rec.errors) });
+      } else {
+        setCachedValidReceipt(uuid, entry);
+        validForPeriod.push(entry);
+      }
+    } else {
+      unverifiedLocalReceipts.push({
+        docNo: parsedNum.docNo || (row.docNo !== null ? String(row.docNo) : null),
+        receiptNumber: docNoEta,
+        uuid,
+        submissionId: cleanField(row.submissionId),
+        branchCode: bCodeLocal,
+        branchName: getBranchName(bCodeLocal),
+        totalAmount: row.total !== null && row.total !== undefined ? round2(row.total) : null,
+        receiptDetailsHttpStatus: detRes.status || -2,
+        submissionDetailsHttpStatus: 0,
+        inLocalReceipts: true,
+        periodId,
+      });
+    }
+  }
+
+  // 6. Classify transient vs terminal unverified
+  let transientCount = 0;
+  let terminalCount = 0;
+  for (const unv of unverifiedLocalReceipts) {
+    if (isTransientUnverifiedReceipt(unv)) transientCount += 1;
+    else terminalCount += 1;
+  }
+
+  // 7. Cross-check local receipts_err for this period
+  const validByRn = new Map(validForPeriod.map((r) => [r.receiptNumber, r]));
+  const invalidByRn = new Map(invalidForPeriod.map((r) => [r.receiptNumber, r]));
+  const localErrForPeriod = periodErrRows.map((row) => {
+    const docNoEta = cleanField(row.docNoEta);
+    const parsedNum = parseReceiptNumber(docNoEta);
+    const bCode = row.branchCode !== null && row.branchCode !== undefined ? Number(row.branchCode) : parsedNum.branchCode;
+    const details = parseStep2LocalErrDetails(row.details);
+    const jsonMeta = parseStep2LocalErrJsonMeta(row.rawJson);
+    const totalAmount = row.total !== null && row.total !== undefined ? Number(row.total) : jsonMeta.totalAmount;
+    let statusOnEta = "STILL_UNRESOLVED_SYNC_ERR";
+    if (invalidByRn.has(docNoEta)) statusOnEta = "ALSO_INVALID_ON_ETA_PORTAL";
+    else if (validByRn.has(docNoEta)) statusOnEta = "RESOLVED_ON_ETA_VALID";
+
+    return {
+      docNo: row.docNo !== null ? String(row.docNo) : parsedNum.docNo,
+      receiptNumber: docNoEta,
+      branchCode: bCode,
+      uuid: cleanField(row.uuid),
+      dateTimeIssued: jsonMeta.dateTimeIssued || targetDate,
+      totalAmount: totalAmount !== null ? round2(totalAmount) : null,
+      attempts: Number(row.attempts ?? 1),
+      errorCodes: details.errorCodes,
+      errorMessage: details.errorMessage,
+      statusOnEta,
+      inLocalReceipts: periodRecRows.some((r) => cleanField(r.docNoEta) === docNoEta),
+      periodId,
+    };
+  });
+
+  // 8. Build per-branch period breakdown
+  const branchSet = new Set();
+  for (const r of validForPeriod) if (r.branchCode !== null) branchSet.add(r.branchCode);
+  for (const r of invalidForPeriod) if (r.branchCode !== null) branchSet.add(r.branchCode);
+  for (const r of unverifiedLocalReceipts) if (r.branchCode !== null) branchSet.add(r.branchCode);
+  for (const r of localErrForPeriod) if (r.branchCode !== null) branchSet.add(r.branchCode);
+  for (const r of periodRecRows) if (r.branchCode !== null) branchSet.add(Number(r.branchCode));
+
+  const branches = Array.from(branchSet).map((bCode) => {
+    const bValid = validForPeriod.filter((r) => r.branchCode === bCode);
+    const bInv = invalidForPeriod.filter((r) => r.branchCode === bCode);
+    const bUnv = unverifiedLocalReceipts.filter((r) => r.branchCode === bCode);
+    const bErr = localErrForPeriod.filter((r) => r.branchCode === bCode);
+    const bLocalCount = periodRecRows.filter((r) => Number(r.branchCode) === bCode).length;
+
+    return {
+      branchCode: bCode,
+      branchName: getBranchName(bCode),
+      validCount: bValid.length,
+      validTotal: round2(bValid.reduce((s, r) => s + Number(r.totalAmount || 0), 0)),
+      localReceiptsCount: bLocalCount,
+      invalidCount: bInv.length,
+      invalidTotal: round2(bInv.reduce((s, r) => s + Number(r.totalAmount || 0), 0)),
+      invalidReceipts: bInv,
+      unverifiedLocalCount: bUnv.length,
+      unverifiedLocalReceipts: bUnv,
+      localErrCount: bErr.length,
+      localErrResolvedCount: bErr.filter((e) => e.statusOnEta === "RESOLVED_ON_ETA_VALID").length,
+      localErrUnresolvedCount: bErr.filter((e) => e.statusOnEta === "STILL_UNRESOLVED_SYNC_ERR").length,
+      localErrReceipts: bErr,
+    };
+  });
+
+  const errorMessage = upstreamFailures.length > 0 ? upstreamFailures[0].message : null;
+  const periodAuditResult = {
+    date: targetDate,
+    periodId,
+    branches,
+    meta: {
+      mode: "READ_ONLY",
+      source: "step2_period_sync",
+      etaUpstreamError: upstreamFailures.length > 0 ? upstreamFailures[0] : null,
+      httpTelemetry: telemetry,
+    },
+  };
+
+  const saved = saveStep2PeriodResult(targetDate, periodId, periodAuditResult, {
+    posCount: posCountInPeriod,
+    verifiedCount: validForPeriod.length + invalidForPeriod.length,
+    transientCount,
+    terminalCount,
+    errorMessage,
+    nowMs,
+  });
+
+  return { skipped: false, empty: false, ...saved };
+}
+
 

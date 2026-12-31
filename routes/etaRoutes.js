@@ -23,6 +23,10 @@ import {
   handleCheckBeforeRetry,
   handleSafeRetry,
   handleStep2PortalAudit,
+  handleStep2PeriodStatus,
+  handleStep2ManualRefresh,
+  handleGetStep2Notifications,
+  handleMarkStep2NotificationsRead,
   handleGetAllEtaReceipts,
   handleExportInvalidExcel,
   handleGetEtaReceipts,
@@ -47,5 +51,9 @@ router.post("/api/eta/resubmit", adminAccess, validateEtaReceiptId, handleResubm
 router.post("/api/eta-reconciliation/check-before-retry", viewerAccess, handleCheckBeforeRetry);
 router.post("/api/eta-reconciliation/safe-retry", adminAccess, handleSafeRetry);
 router.get("/api/eta-reconciliation/step2-audit", viewerAccess, validateEtaBranchReconciliationQuery, handleStep2PortalAudit);
+router.get("/api/eta-reconciliation/step2-status", viewerAccess, handleStep2PeriodStatus);
+router.post("/api/eta-reconciliation/step2-refresh", viewerAccess, handleStep2ManualRefresh);
+router.get("/api/eta-reconciliation/notifications", viewerAccess, handleGetStep2Notifications);
+router.post("/api/eta-reconciliation/notifications/read", viewerAccess, handleMarkStep2NotificationsRead);
 
 export default router;

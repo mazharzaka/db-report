@@ -13,12 +13,30 @@ import {
   checkBeforeRetry,
   safeRetryMissingReceipts,
   getStep2PortalAudit,
+  fetchStep2Period,
   getAllEtaReceipts,
   exportInvalidReceiptsExcel,
   dryRunFixReceipt,
   resubmitSingleReceipt,
   searchLiveReceipts,
 } from "../services/eta/etaService.js";
+import {
+  readStep2DayCache,
+  readSyncMeta,
+  writeSyncMeta,
+  checkManualRefreshCooldown,
+  resetPeriodAttempts,
+  acquireStep2Lock,
+  releaseStep2Lock,
+  readNotifications,
+  markNotificationsRead,
+} from "../services/eta/step2Cache.js";
+import {
+  STEP2_PERIOD_DEFS,
+  getStep2Config,
+  getCairoNowParts,
+  getPeriodUtcBounds,
+} from "../services/eta/step2Periods.js";
 
 export async function handleGetEtaErrors(req, res, next) {
   try {
@@ -236,4 +254,115 @@ export async function handleGetEtaReceipts(req, res, next) {
   } catch (err) {
     return next(err);
   }
+}
+
+export async function handleStep2PeriodStatus(req, res) {
+  const date = req.query?.date
+    ? String(req.query.date).trim().slice(0, 10)
+    : getCairoNowParts().ymd;
+  const cached = readStep2DayCache(date);
+  const syncMeta = readSyncMeta();
+
+  if (!cached) {
+    return res.status(200).json({
+      date,
+      exists: false,
+      isLegacy: false,
+      status: "PENDING",
+      lastSuccessAt: null,
+      lastAttemptAt: null,
+      periods: null,
+      syncMeta,
+    });
+  }
+
+  return res.status(200).json({
+    date: cached.date || date,
+    exists: true,
+    schemaVersion: cached.schemaVersion || 1,
+    isLegacy: Boolean(cached.isLegacy),
+    status: cached.status || "PARTIAL",
+    lastSuccessAt: cached.lastSuccessAt ?? null,
+    lastAttemptAt: cached.lastAttemptAt ?? null,
+    lastAttemptStatus: cached.lastAttemptStatus ?? null,
+    periods: Array.isArray(cached.periods) ? cached.periods : null,
+    syncMeta,
+  });
+}
+
+export async function handleStep2ManualRefresh(req, res) {
+  const cooldown = checkManualRefreshCooldown(60_000);
+  if (!cooldown.allowed) {
+    res.setHeader("Retry-After", String(cooldown.retryAfterSec));
+    return res.status(429).json({
+      error: "REFRESH_COOLDOWN",
+      retryAfterSec: cooldown.retryAfterSec,
+      message: `يرجى الانتظار ${cooldown.retryAfterSec} ثانية قبل إعادة التحديث اليدوي.`,
+    });
+  }
+
+  const date = req.body?.date
+    ? String(req.body.date).trim().slice(0, 10)
+    : getCairoNowParts().ymd;
+  const periodId = req.body?.periodId ? String(req.body.periodId).trim().toUpperCase() : null;
+
+  const cfg = getStep2Config();
+  const lock = acquireStep2Lock(cfg.lockTtlMin);
+  if (!lock.acquired) {
+    return res.status(409).json({
+      error: "SYNC_IN_PROGRESS",
+      message: "توجد عملية مزامنة جارية حالياً، يرجى المحاولة بعد قليل.",
+    });
+  }
+
+  try {
+    writeSyncMeta({ lastManualRefreshAt: new Date().toISOString(), isRunning: true });
+    const nowMs = Date.now();
+    const targetPeriods = periodId
+      ? STEP2_PERIOD_DEFS.filter((p) => p.id === periodId)
+      : STEP2_PERIOD_DEFS;
+
+    if (targetPeriods.length === 0) {
+      return res.status(400).json({ error: "INVALID_PERIOD", message: "الفترة المطلوبة غير صالحة." });
+    }
+
+    const results = [];
+    for (const def of targetPeriods) {
+      const bounds = getPeriodUtcBounds(date, def.id);
+      if (nowMs < bounds.fromUtcMs) continue;
+      resetPeriodAttempts(date, def.id);
+      const r = await fetchStep2Period(date, def.id, { nowMs });
+      results.push({ periodId: def.id, skipped: Boolean(r.skipped), empty: Boolean(r.empty) });
+    }
+
+    const updated = readStep2DayCache(date);
+    return res.status(200).json({
+      ok: true,
+      date,
+      refreshedPeriods: results,
+      status: updated?.status || "PARTIAL",
+      lastSuccessAt: updated?.lastSuccessAt ?? null,
+      lastAttemptAt: updated?.lastAttemptAt ?? null,
+      periods: Array.isArray(updated?.periods) ? updated.periods : null,
+    });
+  } catch (err) {
+    return res.status(500).json({
+      error: "STEP2_REFRESH_FAILED",
+      message: err instanceof Error ? err.message : "تعذر تنفيذ التحديث اليدوي.",
+    });
+  } finally {
+    releaseStep2Lock();
+    writeSyncMeta({ isRunning: false });
+  }
+}
+
+export async function handleGetStep2Notifications(_req, res) {
+  const data = readNotifications();
+  return res.status(200).json(data);
+}
+
+export async function handleMarkStep2NotificationsRead(req, res) {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids : null;
+  const data = markNotificationsRead(ids);
+  return res.status(200).json(data);
 }
