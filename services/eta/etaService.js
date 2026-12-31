@@ -4685,6 +4685,7 @@ export async function fetchStep2Period(date, periodId, { nowMs = Date.now() } = 
     if (u) localPeriodByUuid.set(u, resolveRowPeriod(row.branchCode, row.docNo, row.dTimeStr));
   }
   const seenSearchUuids = new Set();
+  const unmatchedEtaForPeriod = [];
 
   for (const r of searchReceipts) {
     const uuid = cleanField(r.uuid);
@@ -4694,6 +4695,24 @@ export async function fetchStep2Period(date, periodId, { nowMs = Date.now() } = 
       seenSearchUuids.add(lu);
       const owner = localPeriodByUuid.get(lu);
       if (owner && owner !== periodId) continue; // belongs to another period
+      if (!owner) {
+        // ETA receipt whose uuid is NOT in local dbo.receipts (orphan / resent): track separately
+        const urn = cleanField(r.receiptNumber);
+        const uPosSerial = cleanField(r.posSerialNumber || r.deviceSerialNumber);
+        const uCode = resolveStep2BranchCode(urn, uPosSerial, branchCodesBySerial);
+        unmatchedEtaForPeriod.push({
+          receiptNumber: urn,
+          branchCode: uCode,
+          branchName: getBranchName(uCode),
+          uuid,
+          submissionUuid: cleanField(r.submissionUuid),
+          dateTimeIssued: cleanField(r.dateTimeIssued),
+          totalAmount: round2(r.totalAmount ?? 0),
+          status: cleanField(r.status) || "Valid",
+          periodId,
+        });
+        continue;
+      }
     }
     const rn = cleanField(r.receiptNumber);
     const parsedRn = parseReceiptNumber(rn);
@@ -4872,6 +4891,7 @@ export async function fetchStep2Period(date, periodId, { nowMs = Date.now() } = 
   for (const r of invalidForPeriod) if (r.branchCode !== null) branchSet.add(r.branchCode);
   for (const r of unverifiedLocalReceipts) if (r.branchCode !== null) branchSet.add(r.branchCode);
   for (const r of localErrForPeriod) if (r.branchCode !== null) branchSet.add(r.branchCode);
+  for (const r of unmatchedEtaForPeriod) if (r.branchCode !== null && r.branchCode !== undefined) branchSet.add(r.branchCode);
   for (const r of periodRecRows) if (r.branchCode !== null) branchSet.add(Number(r.branchCode));
 
   const branches = Array.from(branchSet).map((bCode) => {
@@ -4880,11 +4900,15 @@ export async function fetchStep2Period(date, periodId, { nowMs = Date.now() } = 
     const bUnv = unverifiedLocalReceipts.filter((r) => r.branchCode === bCode);
     const bErr = localErrForPeriod.filter((r) => r.branchCode === bCode);
     const bLocalCount = periodRecRows.filter((r) => Number(r.branchCode) === bCode).length;
+    const bUnm = unmatchedEtaForPeriod.filter((r) => r.branchCode === bCode);
 
     return {
       branchCode: bCode,
       branchName: getBranchName(bCode),
       validCount: bValid.length,
+      validItems: bValid.map((r) => [cleanField(r.uuid).toLowerCase(), Number(r.totalAmount || 0)]),
+      extraEtaCount: bUnm.length,
+      unmatchedEtaReceipts: bUnm,
       validTotal: round2(bValid.reduce((s, r) => s + Number(r.totalAmount || 0), 0)),
       localReceiptsCount: bLocalCount,
       invalidCount: bInv.length,

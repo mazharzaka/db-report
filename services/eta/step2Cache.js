@@ -313,6 +313,16 @@ export function readStep2DayCache(date) {
     const filePath = getDayFilePath(date);
     const parsed = readJsonSafe(filePath);
     if (!parsed || !parsed.data) return null;
+    // Self-heal: migrate a flat/legacy file to v2 (P1..P4) on first read
+    if (!parsed.schemaVersion || Number(parsed.schemaVersion) < 2 || !Array.isArray(parsed.periods)) {
+      parsed.schemaVersion = 2;
+      parsed.periods = createInitialPeriods();
+      try {
+        writeJsonAtomic(filePath, parsed);
+      } catch {
+        // non-fatal
+      }
+    }
     const isLegacy = !parsed.schemaVersion || Number(parsed.schemaVersion) < 2 || !Array.isArray(parsed.periods);
     return {
       ...parsed,
@@ -402,6 +412,7 @@ function rebuildBranchesAndTotalsFromBranches(branchesList, prevDataMeta = {}) {
     localReceiptsCount: sortedBranches.reduce((s, b) => s + Number(b.localReceiptsCount || 0), 0),
     invalidCount: sortedBranches.reduce((s, b) => s + Number(b.invalidCount || 0), 0),
     invalidTotal: round2(sortedBranches.reduce((s, b) => s + Number(b.invalidTotal || 0), 0)),
+    extraEtaCount: sortedBranches.reduce((s, b) => s + Number(b.extraEtaCount || 0), 0),
     unverifiedLocalCount: sortedBranches.reduce((s, b) => s + Number(b.unverifiedLocalCount || 0), 0),
     localErrCount: sortedBranches.reduce((s, b) => s + Number(b.localErrCount || 0), 0),
     localErrResolvedCount: sortedBranches.reduce((s, b) => s + Number(b.localErrResolvedCount || 0), 0),
@@ -426,12 +437,14 @@ function mergePeriodBranches(existingBranches, periodBranches, periodId) {
     const keepInv = (b.invalidReceipts || []).filter((r) => (r.periodId || "P1") !== periodId);
     const keepUnv = (b.unverifiedLocalReceipts || []).filter((r) => (r.periodId || "P1") !== periodId);
     const keepErr = (b.localErrReceipts || []).filter((r) => (r.periodId || "P1") !== periodId);
+    const keepUnm = (b.unmatchedEtaReceipts || []).filter((r) => (r.periodId || "P1") !== periodId);
     const periodStats = { ...(b._periodStats || {}) };
     delete periodStats[periodId];
 
     byBranch.set(b.branchCode, {
       ...b,
       invalidReceipts: keepInv,
+      unmatchedEtaReceipts: keepUnm,
       unverifiedLocalReceipts: keepUnv,
       localErrReceipts: keepErr,
       _periodStats: periodStats,
@@ -446,21 +459,26 @@ function mergePeriodBranches(existingBranches, periodBranches, periodId) {
       invalidReceipts: [],
       unverifiedLocalReceipts: [],
       localErrReceipts: [],
+      unmatchedEtaReceipts: [],
       _periodStats: {},
     };
 
     const tagInv = (pb.invalidReceipts || []).map((r) => ({ ...r, periodId }));
     const tagUnv = (pb.unverifiedLocalReceipts || []).map((r) => ({ ...r, periodId }));
     const tagErr = (pb.localErrReceipts || []).map((r) => ({ ...r, periodId }));
+    const tagUnm = (pb.unmatchedEtaReceipts || []).map((r) => ({ ...r, periodId }));
 
     existing.branchName = pb.branchName || existing.branchName;
     existing.invalidReceipts = [...existing.invalidReceipts, ...tagInv];
     existing.unverifiedLocalReceipts = [...existing.unverifiedLocalReceipts, ...tagUnv];
     existing.localErrReceipts = [...existing.localErrReceipts, ...tagErr];
+    existing.unmatchedEtaReceipts = [...(existing.unmatchedEtaReceipts || []), ...tagUnm];
     existing._periodStats[periodId] = {
       validCount: Number(pb.validCount || 0),
       validTotal: Number(pb.validTotal || 0),
       localReceiptsCount: Number(pb.localReceiptsCount || 0),
+      // [uuid, amount] pairs: enables day-level uuid dedup across P1..P4
+      validItems: Array.isArray(pb.validItems) ? pb.validItems : null,
     };
     byBranch.set(pb.branchCode, existing);
   }
@@ -468,9 +486,50 @@ function mergePeriodBranches(existingBranches, periodBranches, periodId) {
   const merged = [];
   for (const b of byBranch.values()) {
     const statsList = Object.values(b._periodStats || {});
-    const validCount = statsList.reduce((s, st) => s + Number(st.validCount || 0), 0);
-    const validTotal = round2(statsList.reduce((s, st) => s + Number(st.validTotal || 0), 0));
+    // Day-level dedup of VALID receipts by uuid (periods without validItems fall back to their counts)
+    const validByUuid = new Map();
+    let legacyValidCount = 0;
+    let legacyValidTotal = 0;
+    for (const st of statsList) {
+      if (Array.isArray(st.validItems)) {
+        for (const [u, amt] of st.validItems) {
+          const k = String(u || "").toLowerCase();
+          if (k) {
+            if (!validByUuid.has(k)) validByUuid.set(k, Number(amt || 0));
+          } else {
+            legacyValidCount += 1;
+            legacyValidTotal += Number(amt || 0);
+          }
+        }
+      } else {
+        legacyValidCount += Number(st.validCount || 0);
+        legacyValidTotal += Number(st.validTotal || 0);
+      }
+    }
+    const validCount = validByUuid.size + legacyValidCount;
+    const validTotal = round2(
+      Array.from(validByUuid.values()).reduce((s, v) => s + v, 0) + legacyValidTotal
+    );
     const localReceiptsCount = statsList.reduce((s, st) => s + Number(st.localReceiptsCount || 0), 0);
+
+    // Day-level dedup of INVALID receipts by uuid; a uuid already counted as valid is not also invalid
+    const seenInvUuids = new Set();
+    b.invalidReceipts = b.invalidReceipts.filter((r) => {
+      const k = String(r.uuid || "").toLowerCase();
+      if (!k) return true;
+      if (seenInvUuids.has(k) || validByUuid.has(k)) return false;
+      seenInvUuids.add(k);
+      return true;
+    });
+    const unmSeen = new Set();
+    const unmatchedEtaReceipts = (b.unmatchedEtaReceipts || []).filter((r) => {
+      const k = String(r.uuid || "").toLowerCase();
+      if (!k) return true;
+      if (unmSeen.has(k)) return false;
+      unmSeen.add(k);
+      return true;
+    });
+    const extraEtaCount = unmatchedEtaReceipts.length;
 
     const invalidCount = b.invalidReceipts.length;
     const invalidTotal = round2(
@@ -511,6 +570,7 @@ function mergePeriodBranches(existingBranches, periodBranches, periodId) {
 
     if (
       validCount === 0 &&
+      extraEtaCount === 0 &&
       localReceiptsCount === 0 &&
       invalidCount === 0 &&
       unverifiedLocalCount === 0 &&
@@ -532,6 +592,8 @@ function mergePeriodBranches(existingBranches, periodBranches, periodId) {
       localErrResolvedCount,
       localErrUnresolvedCount,
       topErrorCodes,
+      extraEtaCount,
+      unmatchedEtaReceipts,
       invalidReceipts: b.invalidReceipts,
       unverifiedLocalReceipts: b.unverifiedLocalReceipts,
       localErrReceipts: b.localErrReceipts,
@@ -593,6 +655,25 @@ export function saveStep2PeriodResult(
       date: cleanDate,
       ...rebuilt,
     };
+
+    // Monotonic equilibrium lock: once valid+invalid === local and nothing unverified,
+    // never regress verified counts unless the local count grew (reopen upward only).
+    const pt = isV2 ? existing.data?.totals : null;
+    if (pt) {
+      const prevVerified = Number(pt.validCount || 0) + Number(pt.invalidCount || 0);
+      const prevLocal = Number(pt.localReceiptsCount || 0);
+      const prevEquilibrium =
+        prevLocal > 0 && prevVerified === prevLocal && Number(pt.unverifiedLocalCount || 0) === 0;
+      const nt = nextData.totals;
+      const nextVerified = Number(nt.validCount || 0) + Number(nt.invalidCount || 0);
+      const nextLocal = Number(nt.localReceiptsCount || 0);
+      if (prevEquilibrium && nextLocal <= prevLocal && nextVerified < prevVerified) {
+        nextData = {
+          ...existing.data,
+          meta: { ...(existing.data.meta || {}), lockedRegressionBlockedAt: nowIso },
+        };
+      }
+    }
   } else if (isV2 && existing.data) {
     nextData = {
       ...existing.data,
@@ -684,6 +765,21 @@ export function saveStep2DayResult(date, auditResult, { markNewUpdateIfChanged =
   );
   const nextStatus = !hasUpstreamError && unverifiedCount === 0 ? "LOCKED" : "PARTIAL";
 
+  // Monotonic guard: a partial/in-progress full-day save must never lower verified counts
+  let dataToSave = auditResult;
+  const pt = existing?.data?.totals;
+  const nt = auditResult?.totals;
+  if (pt && nt && unverifiedCount > 0) {
+    const prevVerified = Number(pt.validCount || 0) + Number(pt.invalidCount || 0);
+    const nextVerified = Number(nt.validCount || 0) + Number(nt.invalidCount || 0);
+    if (nextVerified < prevVerified && Number(nt.localReceiptsCount || 0) <= Number(pt.localReceiptsCount || 0)) {
+      dataToSave = {
+        ...existing.data,
+        meta: { ...(existing.data.meta || {}), partialRegressionBlockedAt: nowIso },
+      };
+    }
+  }
+
   const changed =
     markNewUpdateIfChanged && existing && existing.data
       ? hasStep2DataChanged(existing.data, auditResult)
@@ -693,8 +789,11 @@ export function saveStep2DayResult(date, auditResult, { markNewUpdateIfChanged =
     ? changed || Boolean(existing?.hasNewUpdate)
     : false;
 
+  const hadV2 = existing && Number(existing.schemaVersion) >= 2 && Array.isArray(existing.periods);
   const record = {
-    ...(existing?.schemaVersion ? { schemaVersion: existing.schemaVersion, periods: existing.periods } : {}),
+    // ALWAYS keep the v2 shape (schemaVersion + P1..P4), never write a flat/legacy object
+    schemaVersion: 2,
+    periods: hadV2 ? existing.periods : createInitialPeriods(),
     date: String(date).trim().slice(0, 10),
     status: nextStatus,
     updatedAt: nowIso,
@@ -702,7 +801,7 @@ export function saveStep2DayResult(date, auditResult, { markNewUpdateIfChanged =
     lastSuccessAt: !hasUpstreamError ? nowIso : existing?.lastSuccessAt ?? null,
     lastAttemptStatus: hasUpstreamError ? "ETA_UNREACHABLE" : "OK",
     hasNewUpdate,
-    data: auditResult,
+    data: dataToSave,
   };
 
   writeJsonAtomic(filePath, record);
@@ -896,6 +995,11 @@ export function mergeTargetedRecheckIntoCache(date, payload) {
 
   const updatedRecord = {
     ...existing,
+    schemaVersion: 2,
+    periods:
+      Number(existing.schemaVersion) >= 2 && Array.isArray(existing.periods)
+        ? existing.periods
+        : createInitialPeriods(),
     status: nextStatus,
     updatedAt: nowIso,
     lastAttemptAt: nowIso,
